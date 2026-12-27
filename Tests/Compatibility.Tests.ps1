@@ -63,7 +63,7 @@ BeforeAll {
         )
 
         $CompatibilityData.ModuleRoot = $ModuleRoot
-        $container = New-PesterContainer -Path (Join-Path $repositoryRoot 'Module.Manifest.Tests.ps1') -Data $CompatibilityData
+        $container = New-PesterContainer -Path (Join-Path $repositoryRoot 'Private/Tests/Module.Manifest.Tests.ps1') -Data $CompatibilityData
         Invoke-Pester -Container $container -FullNameFilter '*PowerShell compatibility*' -Output None -PassThru
     }
 }
@@ -187,60 +187,4 @@ Describe 'Manifest PowerShell compatibility ranges' {
     }
 }
 
-Describe 'Compatibility configuration through the standard runner' {
-    It 'passes a Core-only unlimited range from module configuration' {
-        $moduleRoot = New-CompatibilityModule -Path (Join-Path $TestDrive 'Deck') -PowerShellVersion '7.4' -CompatiblePSEditions Core
-        Set-Content -LiteralPath (Join-Path $moduleRoot 'StandardModuleTestConfig.psd1') -Value @'
-@{
-    MinimumPowerShellVersion = '7.4'
-    MaximumPowerShellVersion = $null
-}
-'@
-
-        $result = & (Join-Path $repositoryRoot 'Invoke-StandardModuleTests.ps1') `
-            -ModuleRoot $moduleRoot `
-            -OutputPath (Join-Path $TestDrive 'Reports') `
-            -Tag Manifest `
-            -Passthru
-
-        $result.FailedContainersCount | Should -Be 0
-        $result.FailedCount | Should -Be 0
-    }
-
-    It 'passes explicit minimum and maximum parameters to the manifest tests' {
-        $moduleRoot = New-CompatibilityModule -Path (Join-Path $TestDrive 'ExplicitRange') -PowerShellVersion '5.1' -CompatiblePSEditions Desktop
-
-        $result = & (Join-Path $repositoryRoot 'Invoke-StandardModuleTests.ps1') `
-            -ModuleRoot $moduleRoot `
-            -OutputPath (Join-Path $TestDrive 'ExplicitReports') `
-            -Tag Manifest `
-            -MinimumPowerShellVersion '5.1' `
-            -MaximumPowerShellVersion '5.1' `
-            -Passthru
-
-        $result.FailedContainersCount | Should -Be 0
-        $result.FailedCount | Should -Be 0
-    }
-
-    It 'prefers explicit parameters including a null maximum over conflicting config' {
-        $moduleRoot = New-CompatibilityModule -Path (Join-Path $TestDrive 'ExplicitPrecedence') -PowerShellVersion '7.4' -CompatiblePSEditions Core
-        Set-Content -LiteralPath (Join-Path $moduleRoot 'StandardModuleTestConfig.psd1') -Value @'
-@{
-    MinimumPowerShellVersion = '5.1'
-    MaximumPowerShellVersion = '5.1'
-}
-'@
-
-        $result = & (Join-Path $repositoryRoot 'Invoke-StandardModuleTests.ps1') `
-            -ModuleRoot $moduleRoot `
-            -OutputPath (Join-Path $TestDrive 'PrecedenceReports') `
-            -Tag Manifest `
-            -MinimumPowerShellVersion '7.4' `
-            -MaximumPowerShellVersion $null `
-            -Passthru
-
-        $result.FailedContainersCount | Should -Be 0
-        $result.FailedCount | Should -Be 0
-    }
-}
 

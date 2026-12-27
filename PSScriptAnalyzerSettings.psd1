@@ -1,4 +1,4 @@
-# PSScriptAnalyzer settings for the standard module test suite.
+# PSScriptAnalyzer settings for the LowBar hygiene suite.
 #
 # DROP THIS FILE into the module root (alongside the .psd1 manifest) so that
 # Module.ScriptAnalyzer.Tests.ps1 picks it up automatically.

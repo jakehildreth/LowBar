@@ -52,6 +52,7 @@ param(
 
 BeforeDiscovery {
     $manifestFile = Get-ChildItem -Path $ModuleRoot -Filter '*.psd1' -File |
+        Where-Object { $_.Name -ne 'LowBarConfig.psd1' } |
         Select-Object -First 1
 
     if (-not $manifestFile) {

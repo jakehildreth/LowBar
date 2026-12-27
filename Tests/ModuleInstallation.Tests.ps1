@@ -41,20 +41,25 @@ BeforeAll {
         $InstallRoot
     }
 
-    function Invoke-InstalledConfig {
+    function Invoke-InstalledCommand {
         <#
         .SYNOPSIS
-            Generates configuration through an installed module in a fresh process.
+            Invokes a command through an installed module in a fresh process.
         .DESCRIPTION
             Imports LowBar by name with an isolated PSModulePath from an unrelated directory.
+        .PARAMETER CommandName
+            Exported LowBar command to invoke.
         .PARAMETER Parameters
-            Parameters passed to New-LowBarConfig.
+            Parameters passed to the command.
         .EXAMPLE
-            Invoke-InstalledConfig -Parameters @{ ModuleRoot = $moduleRoot }
+            Invoke-InstalledCommand -CommandName New-LowBarConfig -Parameters @{ ModuleRoot = $moduleRoot }
         .OUTPUTS
             System.Management.Automation.PSCustomObject
         #>
-        param([hashtable]$Parameters)
+        param(
+            [string]$CommandName = 'New-LowBarConfig',
+            [hashtable]$Parameters
+        )
 
         $installRoot = Join-Path $caseRoot 'Modules'
         if (-not (Test-Path -LiteralPath (Join-Path $installRoot 'LowBar/LowBar.psd1'))) {
@@ -69,6 +74,7 @@ BeforeAll {
         @{
             ParameterPath = $parameterPath
             ResultPath = $resultPath
+            CommandName = $CommandName
             ModulePath = @($installRoot, $pesterRoot, $analyzerRoot) -join [IO.Path]::PathSeparator
             UnrelatedPath = $unrelatedPath
         } | Export-Clixml -LiteralPath $statePath
@@ -81,9 +87,9 @@ try {
     $env:PSModulePath = [string]$state.ModulePath
     Set-Location -LiteralPath $state.UnrelatedPath
     Import-Module -Name LowBar -Force
-    $commands = @(Get-Command -Module LowBar | ForEach-Object Name)
+    $commands = @(Get-Command -Module LowBar | ForEach-Object Name | Sort-Object)
     $parameters = Import-Clixml -Path $state.ParameterPath
-    $objects = @(New-LowBarConfig @parameters)
+    $objects = @(& $state.CommandName @parameters)
     @{ Objects = $objects; Commands = $commands; Error = $null; ErrorId = $null } |
         Export-Clixml -LiteralPath $state.ResultPath
 } catch {
@@ -109,10 +115,48 @@ Describe 'Installed LowBar module' {
         $caseRoot = Join-Path $TestDrive ([guid]::NewGuid().ToString())
         $moduleRoot = Join-Path $caseRoot 'Target'
         $unrelatedPath = Join-Path $caseRoot 'Elsewhere'
-        $null = New-Item -ItemType Directory -Path $moduleRoot -Force
+        $null = New-Item -ItemType Directory -Path (Join-Path $moduleRoot 'Public') -Force
+        $null = New-Item -ItemType Directory -Path (Join-Path $moduleRoot 'Tests') -Force
         $null = New-Item -ItemType Directory -Path $unrelatedPath -Force
+        Set-Content -LiteralPath (Join-Path $moduleRoot 'Public/Get-Target.ps1') -Value @'
+function Get-Target {
+    <#
+    .SYNOPSIS
+        Gets a target value.
+    .DESCRIPTION
+        Returns the supplied target value.
+    .PARAMETER Value
+        Value to return.
+    .EXAMPLE
+        Get-Target -Value 1
+    .OUTPUTS
+        System.Int32
+    #>
+    [CmdletBinding()]
+    [OutputType([int])]
+    param([int]$Value)
+    $Value
+}
+'@
+        Set-Content -LiteralPath (Join-Path $moduleRoot 'Target.psm1') -Value @'
+. (Join-Path $PSScriptRoot 'Public/Get-Target.ps1')
+Export-ModuleMember -Function Get-Target
+'@
+        Set-Content -LiteralPath (Join-Path $moduleRoot 'Tests/Get-Target.Tests.ps1') -Value @'
+Describe 'Get-Target' {
+    It 'returns the supplied value' {
+        Get-Target -Value 1 | Should -Be 1
+    }
+}
+'@
         New-ModuleManifest -Path (Join-Path $moduleRoot 'Target.psd1') `
-            -ModuleVersion '1.0.0' -Author 'Fixture' -Description 'Config generation fixture'
+            -RootModule 'Target.psm1' `
+            -ModuleVersion '1.0.0' `
+            -Author 'Fixture' `
+            -Description 'Installed module fixture' `
+            -PowerShellVersion '5.1' `
+            -CompatiblePSEditions Desktop,Core `
+            -FunctionsToExport Get-Target
     }
 
     It 'declares the supported runtime, editions, exports, and open dependency minimums' {
@@ -121,7 +165,7 @@ Describe 'Installed LowBar module' {
         $manifest.RootModule | Should -Be 'LowBar.psm1'
         $manifest.PowerShellVersion | Should -Be '5.1'
         @($manifest.CompatiblePSEditions) | Should -Be @('Desktop', 'Core')
-        @($manifest.FunctionsToExport) | Should -Be @('New-LowBarConfig')
+        @($manifest.FunctionsToExport) | Should -Be @('Invoke-LowBar', 'New-LowBarConfig')
         @($manifest.CmdletsToExport).Count | Should -Be 0
         @($manifest.AliasesToExport).Count | Should -Be 0
         @($manifest.VariablesToExport).Count | Should -Be 0
@@ -140,10 +184,10 @@ Describe 'Installed LowBar module' {
     }
 
     It 'imports by name and generates the default LowBarConfig.psd1 from an unrelated directory' {
-        $run = Invoke-InstalledConfig -Parameters @{ ModuleRoot = $moduleRoot }
+        $run = Invoke-InstalledCommand -Parameters @{ ModuleRoot = $moduleRoot }
 
         $run.Error | Should -BeNullOrEmpty
-        $run.Commands | Should -Be @('New-LowBarConfig')
+        $run.Commands | Should -Be @('Invoke-LowBar', 'New-LowBarConfig')
         $run.Objects.Count | Should -Be 1
         $run.Objects[0].Name | Should -Be 'LowBarConfig.psd1'
 
@@ -165,11 +209,146 @@ Describe 'Installed LowBar module' {
         Test-Path -LiteralPath (Join-Path $moduleRoot 'StandardModuleTestConfig.psd1') | Should -BeFalse
     }
 
+    It 'runs exactly seven installed hygiene containers against a separate target from an unrelated directory' {
+        Set-Content -LiteralPath (Join-Path $unrelatedPath 'Unrelated.Tests.ps1') -Value "throw 'Caller test must not run'"
+        Set-Content -LiteralPath (Join-Path $moduleRoot 'Tests/Unrelated.Tests.ps1') -Value "throw 'Target test must not run'"
+
+        $run = Invoke-InstalledCommand -CommandName Invoke-LowBar -Parameters @{
+            ModuleRoot = $moduleRoot
+            Passthru = $true
+        }
+
+        $run.Error | Should -BeNullOrEmpty
+        $run.Commands | Should -Be @('Invoke-LowBar', 'New-LowBarConfig')
+        $run.Objects.Count | Should -Be 1
+        $result = $run.Objects[0]
+        $result.FailedContainersCount | Should -Be 0 -Because $run.Console
+        $result.FailedCount | Should -Be 0 -Because $run.Console
+        $result.Containers.Count | Should -Be 7
+        $suiteFiles = @($result.Containers | ForEach-Object { [string]$_.Item } | Sort-Object -Unique)
+        $suiteFiles.Count | Should -Be 7
+        @($suiteFiles | ForEach-Object { Split-Path $_ -Leaf } | Sort-Object) | Should -Be @(
+            'Module.AdvancedFunction.Tests.ps1',
+            'Module.CBH.Tests.ps1',
+            'Module.Formatting.Tests.ps1',
+            'Module.FunctionConventions.Tests.ps1',
+            'Module.Manifest.Tests.ps1',
+            'Module.ScriptAnalyzer.Tests.ps1',
+            'Module.Structure.Tests.ps1'
+        )
+        foreach ($suiteFile in $suiteFiles) {
+            $suiteFile | Should -BeLike (Join-Path $caseRoot 'Modules/LowBar/Private/Tests/*')
+        }
+        @(Get-ChildItem -LiteralPath (Join-Path $moduleRoot 'Tests') -Filter '*.xml' -File).Count | Should -Be 1
+        @(Get-ChildItem -LiteralPath (Join-Path $caseRoot 'Modules/LowBar') -Filter '*.xml' -File -Recurse).Count | Should -Be 0
+    }
+
+    It 'discovers LowBarConfig.psd1 at the target root and applies its checks and reports' {
+        Remove-Item -LiteralPath (Join-Path $moduleRoot 'Tests/Get-Target.Tests.ps1')
+        Set-Content -LiteralPath (Join-Path $moduleRoot 'LowBarConfig.psd1') -Value @'
+@{
+    EnableTestCoverageCheck = $false
+    ReportFormat = @('Html')
+}
+'@
+
+        $run = Invoke-InstalledCommand -CommandName Invoke-LowBar -Parameters @{
+            ModuleRoot = $moduleRoot
+            Passthru = $true
+        }
+
+        $run.Error | Should -BeNullOrEmpty
+        $run.Objects[0].FailedContainersCount | Should -Be 0 -Because $run.Console
+        $run.Objects[0].FailedCount | Should -Be 0 -Because $run.Console
+        @(Get-ChildItem -LiteralPath (Join-Path $moduleRoot 'Tests') -Filter '*.xml' -File).Count | Should -Be 1
+        @(Get-ChildItem -LiteralPath (Join-Path $moduleRoot 'Tests') -Filter '*.html' -File).Count | Should -Be 1
+    }
+
+    It 'honors an explicit ConfigPath outside the target root' {
+        Remove-Item -LiteralPath (Join-Path $moduleRoot 'Tests/Get-Target.Tests.ps1')
+        $configPath = Join-Path $caseRoot 'SharedConfig.psd1'
+        Set-Content -LiteralPath $configPath -Value '@{ EnableTestCoverageCheck = $false }'
+
+        $run = Invoke-InstalledCommand -CommandName Invoke-LowBar -Parameters @{
+            ModuleRoot = $moduleRoot
+            ConfigPath = $configPath
+            Tag = @('Structure')
+            Passthru = $true
+        }
+
+        $run.Error | Should -BeNullOrEmpty
+        $run.Objects[0].FailedContainersCount | Should -Be 0 -Because $run.Console
+        $run.Objects[0].FailedCount | Should -Be 0 -Because $run.Console
+    }
+
+    It 'prefers explicit compatibility parameters including a null maximum over target configuration' {
+        $manifestPath = Join-Path $moduleRoot 'Target.psd1'
+        $manifest = Get-Content -LiteralPath $manifestPath -Raw
+        $manifest = $manifest -replace "PowerShellVersion = '5\.1'", "PowerShellVersion = '7.4'"
+        $manifest = $manifest -replace "CompatiblePSEditions = @\('Desktop', 'Core'\)", "CompatiblePSEditions = @('Core')"
+        Set-Content -LiteralPath $manifestPath -Value $manifest
+        Set-Content -LiteralPath (Join-Path $moduleRoot 'LowBarConfig.psd1') -Value @'
+@{
+    MinimumPowerShellVersion = '5.1'
+    MaximumPowerShellVersion = '5.1'
+}
+'@
+
+        $run = Invoke-InstalledCommand -CommandName Invoke-LowBar -Parameters @{
+            ModuleRoot = $moduleRoot
+            Tag = @('Manifest')
+            MinimumPowerShellVersion = '7.4'
+            MaximumPowerShellVersion = $null
+            Passthru = $true
+        }
+
+        $run.Error | Should -BeNullOrEmpty
+        $run.Objects[0].FailedContainersCount | Should -Be 0 -Because $run.Console
+        $run.Objects[0].FailedCount | Should -Be 0 -Because $run.Console
+    }
+
+    It 'rejects the old default configuration during invocation with an actionable error' {
+        $oldConfigPath = Join-Path $moduleRoot 'StandardModuleTestConfig.psd1'
+        Set-Content -LiteralPath $oldConfigPath -Value '@{ EnableTestCoverageCheck = $false }'
+        $oldContent = Get-Content -LiteralPath $oldConfigPath -Raw
+
+        $run = Invoke-InstalledCommand -CommandName Invoke-LowBar -Parameters @{
+            ModuleRoot = $moduleRoot
+            Tag = @('Structure')
+        }
+
+        $run.Error | Should -Match 'StandardModuleTestConfig\.psd1'
+        $run.Error | Should -Match 'Remove'
+        $run.Error | Should -Match 'LowBarConfig\.psd1'
+        $run.Error | Should -Match 'New-LowBarConfig'
+        Get-Content -LiteralPath $oldConfigPath -Raw | Should -BeExactly $oldContent
+        @(Get-ChildItem -LiteralPath (Join-Path $moduleRoot 'Tests') -Filter '*.xml' -File).Count | Should -Be 0
+    }
+
+    It 'uses analyzer settings rooted at the target module' {
+        Add-Content -LiteralPath (Join-Path $moduleRoot 'Public/Get-Target.ps1') -Value "Write-Host 'Target output'"
+        Set-Content -LiteralPath (Join-Path $moduleRoot 'PSScriptAnalyzerSettings.psd1') -Value @'
+@{
+    ExcludeRules = @('PSAvoidUsingWriteHost')
+}
+'@
+
+        $run = Invoke-InstalledCommand -CommandName Invoke-LowBar -Parameters @{
+            ModuleRoot = $moduleRoot
+            Tag = @('ScriptAnalyzer')
+            Passthru = $true
+        }
+
+        $run.Error | Should -BeNullOrEmpty
+        $run.Objects[0].FailedContainersCount | Should -Be 0 -Because $run.Console
+        $run.Objects[0].FailedCount | Should -Be 0 -Because $run.Console
+    }
+
     It 'preserves the <Preset> preset' -ForEach @(
         @{ Preset = 'Lenient'; OutputType = $true; OTBS = $false; ErrorHandling = $false; PreferenceVar = $true; TestCoverage = $true }
         @{ Preset = 'Strict'; OutputType = $true; OTBS = $true; ErrorHandling = $true; PreferenceVar = $true; TestCoverage = $true }
     ) {
-        $run = Invoke-InstalledConfig -Parameters @{ ModuleRoot = $moduleRoot; Preset = $Preset }
+        $run = Invoke-InstalledCommand -Parameters @{ ModuleRoot = $moduleRoot; Preset = $Preset }
 
         $run.Error | Should -BeNullOrEmpty
         $config = Import-PowerShellDataFile -LiteralPath (Join-Path $moduleRoot 'LowBarConfig.psd1')
@@ -181,7 +360,7 @@ Describe 'Installed LowBar module' {
     }
 
     It 'writes custom report selections, compatibility ranges, and per-check overrides' {
-        $run = Invoke-InstalledConfig -Parameters @{
+        $run = Invoke-InstalledCommand -Parameters @{
             ModuleRoot = $moduleRoot
             MinimumPowerShellVersion = '7.4'
             MaximumPowerShellVersion = '7.4'
@@ -206,7 +385,7 @@ Describe 'Installed LowBar module' {
     }
 
     It 'rejects an invalid compatibility range without writing a configuration' {
-        $run = Invoke-InstalledConfig -Parameters @{
+        $run = Invoke-InstalledCommand -Parameters @{
             ModuleRoot = $moduleRoot
             MinimumPowerShellVersion = '7.4'
             MaximumPowerShellVersion = '5.1'
@@ -217,25 +396,25 @@ Describe 'Installed LowBar module' {
     }
 
     It 'rejects invalid report combinations without writing a configuration' {
-        $run = Invoke-InstalledConfig -Parameters @{ ModuleRoot = $moduleRoot; ReportFormat = @('All', 'Html') }
+        $run = Invoke-InstalledCommand -Parameters @{ ModuleRoot = $moduleRoot; ReportFormat = @('All', 'Html') }
 
         $run.Error | Should -Match 'All and None must each be used alone'
         Test-Path -LiteralPath (Join-Path $moduleRoot 'LowBarConfig.psd1') | Should -BeFalse
     }
 
     It 'protects an existing configuration unless Force is specified' {
-        $first = Invoke-InstalledConfig -Parameters @{ ModuleRoot = $moduleRoot }
+        $first = Invoke-InstalledCommand -Parameters @{ ModuleRoot = $moduleRoot }
         $first.Error | Should -BeNullOrEmpty
         $configPath = Join-Path $moduleRoot 'LowBarConfig.psd1'
         Set-Content -LiteralPath $configPath -Value 'preserve this file'
         $preservedContent = Get-Content -LiteralPath $configPath -Raw
 
-        $protected = Invoke-InstalledConfig -Parameters @{ ModuleRoot = $moduleRoot }
+        $protected = Invoke-InstalledCommand -Parameters @{ ModuleRoot = $moduleRoot }
 
         $protected.Error | Should -Match 'already exists\. Use -Force to overwrite'
         Get-Content -LiteralPath $configPath -Raw | Should -BeExactly $preservedContent
 
-        $overwritten = Invoke-InstalledConfig -Parameters @{ ModuleRoot = $moduleRoot; Force = $true }
+        $overwritten = Invoke-InstalledCommand -Parameters @{ ModuleRoot = $moduleRoot; Force = $true }
 
         $overwritten.Error | Should -BeNullOrEmpty
         $overwritten.Objects.Count | Should -Be 1
@@ -244,20 +423,22 @@ Describe 'Installed LowBar module' {
     }
 
     It 'honors WhatIf without writing a file or returning output' {
-        $run = Invoke-InstalledConfig -Parameters @{ ModuleRoot = $moduleRoot; WhatIf = $true }
+        $run = Invoke-InstalledCommand -Parameters @{ ModuleRoot = $moduleRoot; WhatIf = $true }
 
         $run.Error | Should -BeNullOrEmpty
         $run.Objects.Count | Should -Be 0
         Test-Path -LiteralPath (Join-Path $moduleRoot 'LowBarConfig.psd1') | Should -BeFalse
     }
 
-    It 'removes the old generator script and command without a wrapper or alias' {
-        $run = Invoke-InstalledConfig -Parameters @{ ModuleRoot = $moduleRoot }
+    It 'removes old runner and generator entry points without wrappers or aliases' {
+        $run = Invoke-InstalledCommand -Parameters @{ ModuleRoot = $moduleRoot }
 
         $run.Error | Should -BeNullOrEmpty
+        Test-Path -LiteralPath (Join-Path $repositoryRoot 'Invoke-StandardModuleTests.ps1') | Should -BeFalse
         Test-Path -LiteralPath (Join-Path $repositoryRoot 'New-StandardModuleTestConfig.ps1') | Should -BeFalse
+        $run.Commands | Should -Not -Contain 'Invoke-StandardModuleTests'
         $run.Commands | Should -Not -Contain 'New-StandardModuleTestConfig'
-        $run.Commands | Should -Be @('New-LowBarConfig')
+        $run.Commands | Should -Be @('Invoke-LowBar', 'New-LowBarConfig')
     }
 
     It 'rejects the old default configuration with an actionable error even when Force is specified' {
@@ -265,7 +446,7 @@ Describe 'Installed LowBar module' {
         Set-Content -LiteralPath $oldConfigPath -Value '@{ EnableOTBSCheck = $false }'
         $oldContent = Get-Content -LiteralPath $oldConfigPath -Raw
 
-        $run = Invoke-InstalledConfig -Parameters @{ ModuleRoot = $moduleRoot; Force = $true }
+        $run = Invoke-InstalledCommand -Parameters @{ ModuleRoot = $moduleRoot; Force = $true }
 
         $run.Error | Should -Match 'StandardModuleTestConfig\.psd1'
         $run.Error | Should -Match 'Remove'
