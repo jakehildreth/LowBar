@@ -359,8 +359,8 @@ function Invoke-Pester {
         $nativeErrors | Should -Not -Match 'Recommendation:'
     }
 
-    It 'honors generated config selections and lets explicit None override them without deleting reports' {
-        $null = & (Join-Path $repositoryRoot 'New-StandardModuleTestConfig.ps1') -ModuleRoot $moduleRoot -ReportFormat Html
+    It 'honors config selections and lets explicit None override them without deleting reports' {
+        Set-Content -LiteralPath (Join-Path $moduleRoot 'StandardModuleTestConfig.psd1') -Value "@{ ReportFormat = @('Html') }"
         $settings = Import-PowerShellDataFile -LiteralPath (Join-Path $moduleRoot 'StandardModuleTestConfig.psd1')
         $settings.ReportFormat | Should -Contain 'Html'
         $configured = Invoke-RunnerCase
@@ -495,7 +495,7 @@ function Invoke-Pester {
     }
 
     It 'accepts the empty default config without enabling human-readable reports' {
-        $null = & (Join-Path $repositoryRoot 'New-StandardModuleTestConfig.ps1') -ModuleRoot $moduleRoot
+        Set-Content -LiteralPath (Join-Path $moduleRoot 'StandardModuleTestConfig.psd1') -Value '@{}'
         $run = Invoke-RunnerCase
         $run.Error | Should -BeNullOrEmpty
         $run.Objects.Count | Should -Be 0
