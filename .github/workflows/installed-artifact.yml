@@ -1,0 +1,114 @@
+name: Installed artifact
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows-powershell-5-1:
+    name: Windows PowerShell 5.1
+    runs-on: windows-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Install test dependencies
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Set-PSRepository -Name PSGallery -InstallationPolicy Trusted
+          Install-Module -Name Pester -MinimumVersion '5.2.0' -Force -AllowClobber
+          Install-Module -Name PSScriptAnalyzer -MinimumVersion '1.25.0' -Force
+      - name: Verify installed artifact
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $configuration = New-PesterConfiguration
+          $configuration.Run.Path = @(
+              'Tests/ModuleInstallation.Tests.ps1'
+              'Tests/Reporting.Tests.ps1'
+          )
+          $configuration.Run.Exit = $true
+          $configuration.Output.Verbosity = 'Detailed'
+          Invoke-Pester -Configuration $configuration
+
+  windows-powershell-7:
+    name: PowerShell 7 on Windows
+    runs-on: windows-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Install test dependencies
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Set-PSRepository -Name PSGallery -InstallationPolicy Trusted
+          Install-Module -Name Pester -MinimumVersion '5.2.0' -Force -AllowClobber
+          Install-Module -Name PSScriptAnalyzer -MinimumVersion '1.25.0' -Force
+      - name: Verify installed artifact
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $configuration = New-PesterConfiguration
+          $configuration.Run.Path = @(
+              'Tests/ModuleInstallation.Tests.ps1'
+              'Tests/Reporting.Tests.ps1'
+          )
+          $configuration.Run.Exit = $true
+          $configuration.Output.Verbosity = 'Detailed'
+          Invoke-Pester -Configuration $configuration
+
+  ubuntu-powershell-7:
+    name: PowerShell 7 on Ubuntu
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Install test dependencies
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Set-PSRepository -Name PSGallery -InstallationPolicy Trusted
+          Install-Module -Name Pester -MinimumVersion '5.2.0' -Force -AllowClobber
+          Install-Module -Name PSScriptAnalyzer -MinimumVersion '1.25.0' -Force
+      - name: Verify installed artifact
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $configuration = New-PesterConfiguration
+          $configuration.Run.Path = @(
+              'Tests/ModuleInstallation.Tests.ps1'
+              'Tests/Reporting.Tests.ps1'
+          )
+          $configuration.Run.Exit = $true
+          $configuration.Output.Verbosity = 'Detailed'
+          Invoke-Pester -Configuration $configuration
+
+  macos-powershell-7:
+    name: PowerShell 7 on macOS
+    runs-on: macos-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Install test dependencies
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Set-PSRepository -Name PSGallery -InstallationPolicy Trusted
+          Install-Module -Name Pester -MinimumVersion '5.2.0' -Force -AllowClobber
+          Install-Module -Name PSScriptAnalyzer -MinimumVersion '1.25.0' -Force
+      - name: Verify installed artifact
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $configuration = New-PesterConfiguration
+          $configuration.Run.Path = @(
+              'Tests/ModuleInstallation.Tests.ps1'
+              'Tests/Reporting.Tests.ps1'
+          )
+          $configuration.Run.Exit = $true
+          $configuration.Output.Verbosity = 'Detailed'
+          Invoke-Pester -Configuration $configuration
