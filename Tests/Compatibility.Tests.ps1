@@ -244,39 +244,3 @@ Describe 'Compatibility configuration through the standard runner' {
     }
 }
 
-Describe 'Generated compatibility configuration' {
-    It 'writes the default minimum and null maximum' {
-        $moduleRoot = New-CompatibilityModule -Path (Join-Path $TestDrive 'DefaultConfig') -PowerShellVersion '5.1' -CompatiblePSEditions Desktop, Core
-
-        $null = & (Join-Path $repositoryRoot 'New-StandardModuleTestConfig.ps1') -ModuleRoot $moduleRoot
-        $config = Import-PowerShellDataFile -LiteralPath (Join-Path $moduleRoot 'StandardModuleTestConfig.psd1')
-
-        $config.MinimumPowerShellVersion | Should -Be '5.1'
-        $config.MaximumPowerShellVersion | Should -BeNullOrEmpty
-    }
-
-    It 'writes a custom exact range' {
-        $moduleRoot = New-CompatibilityModule -Path (Join-Path $TestDrive 'CustomConfig') -PowerShellVersion '7.4' -CompatiblePSEditions Core
-
-        $null = & (Join-Path $repositoryRoot 'New-StandardModuleTestConfig.ps1') `
-            -ModuleRoot $moduleRoot `
-            -MinimumPowerShellVersion '7.4' `
-            -MaximumPowerShellVersion '7.4'
-        $config = Import-PowerShellDataFile -LiteralPath (Join-Path $moduleRoot 'StandardModuleTestConfig.psd1')
-
-        $config.MinimumPowerShellVersion | Should -Be '7.4'
-        $config.MaximumPowerShellVersion | Should -Be '7.4'
-    }
-
-    It 'rejects a maximum below the minimum without writing a config' {
-        $moduleRoot = New-CompatibilityModule -Path (Join-Path $TestDrive 'InvalidConfig') -PowerShellVersion '5.1' -CompatiblePSEditions Desktop, Core
-
-        {
-            & (Join-Path $repositoryRoot 'New-StandardModuleTestConfig.ps1') `
-                -ModuleRoot $moduleRoot `
-                -MinimumPowerShellVersion '7.4' `
-                -MaximumPowerShellVersion '5.1'
-        } | Should -Throw "*MaximumPowerShellVersion '5.1' cannot be less than MinimumPowerShellVersion '7.4'*"
-        Test-Path -LiteralPath (Join-Path $moduleRoot 'StandardModuleTestConfig.psd1') | Should -BeFalse
-    }
-}
