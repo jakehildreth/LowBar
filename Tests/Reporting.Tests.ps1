@@ -1,46 +1,8 @@
 #requires -Version 5.1
 BeforeAll {
-    $repositoryRoot = Split-Path $PSScriptRoot -Parent
-    $engine = (Get-Process -Id $PID).Path
+    . (Join-Path $PSScriptRoot 'InstalledModule.TestHelpers.ps1')
+    $artifactPath = Get-LowBarTestArtifact
     $pesterVersion = (Get-Module Pester).Version.ToString()
-    $pesterBase = (Get-Module Pester).ModuleBase
-    $analyzerBase = (Get-Module -ListAvailable PSScriptAnalyzer |
-        Sort-Object Version -Descending |
-        Select-Object -First 1).ModuleBase
-    $pesterRoot = if ((Split-Path $pesterBase -Leaf) -eq 'Pester') {
-        Split-Path $pesterBase -Parent
-    } else {
-        Split-Path (Split-Path $pesterBase -Parent) -Parent
-    }
-    $analyzerRoot = if ((Split-Path $analyzerBase -Leaf) -eq 'PSScriptAnalyzer') {
-        Split-Path $analyzerBase -Parent
-    } else {
-        Split-Path (Split-Path $analyzerBase -Parent) -Parent
-    }
-
-    function Install-LowBar {
-        <#
-        .SYNOPSIS
-            Copies the module artifact into an isolated installation root.
-        .DESCRIPTION
-            Installs only shipped module files for public-interface testing.
-        .PARAMETER InstallRoot
-            Directory that becomes a child process PSModulePath entry.
-        .EXAMPLE
-            Install-LowBar -InstallRoot $installRoot
-        .OUTPUTS
-            System.String
-        #>
-        param([string]$InstallRoot)
-
-        $modulePath = Join-Path $InstallRoot 'LowBar'
-        $null = New-Item -ItemType Directory -Path $modulePath -Force
-        Copy-Item -LiteralPath (Join-Path $repositoryRoot 'LowBar.psd1') -Destination $modulePath
-        Copy-Item -LiteralPath (Join-Path $repositoryRoot 'LowBar.psm1') -Destination $modulePath
-        Copy-Item -LiteralPath (Join-Path $repositoryRoot 'Public') -Destination $modulePath -Recurse
-        Copy-Item -LiteralPath (Join-Path $repositoryRoot 'Private') -Destination $modulePath -Recurse
-        $InstallRoot
-    }
 
     function Invoke-ReportCase {
         <#
@@ -56,6 +18,8 @@ BeforeAll {
             Invoke-ReportCase -Parameters @{ ReportFormat = @('All') }
         .OUTPUTS
             System.Management.Automation.PSCustomObject
+        .NOTES
+            Each case uses a fresh process and an isolated installed artifact.
         #>
         param(
             [hashtable]$Parameters = @{},
@@ -66,7 +30,7 @@ BeforeAll {
         if (-not $Parameters.ContainsKey('Tag')) { $Parameters.Tag = @('Formatting') }
         $installRoot = Join-Path $caseRoot 'Modules'
         if (-not (Test-Path -LiteralPath (Join-Path $installRoot 'LowBar/LowBar.psd1'))) {
-            $null = Install-LowBar -InstallRoot $installRoot
+            $null = Install-LowBar -InstallRoot $installRoot -ArtifactPath $artifactPath
         }
         $modulePath = @($installRoot, $pesterRoot, $analyzerRoot) -join [IO.Path]::PathSeparator
         $unrelatedPath = Join-Path $caseRoot 'Elsewhere'

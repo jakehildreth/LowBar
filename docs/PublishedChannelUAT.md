@@ -2,13 +2,12 @@
 
 Run this procedure **after both publication steps succeed** for a release. It installs the artifacts users actually receive; the local artifact check is not a substitute. Live published-channel evidence does not exist until these steps run against a real release.
 
-The reusable runner is [`Build/Test-LowBarPublishedChannel.ps1`](../Build/Test-LowBarPublishedChannel.ps1). It creates a clean scratch target, works from an unrelated directory, and refuses to put evidence inside the LowBar checkout. It also compares the checkout's `git status --porcelain` before and after the run.
+The reusable runner is [`Build/Test-LowBarPublishedChannel.ps1`](../Build/Test-LowBarPublishedChannel.ps1). It creates a clean scratch target, works from an unrelated directory, and refuses to put evidence inside the LowBar checkout. Published modules and their dependencies are saved into a scratch module path; real current-user and global installations and repository configuration are never changed.
 
 ## Prerequisites
 
-- Run from a LowBar checkout containing this script, with Git available. The checkout is the procedure source, never the UAT target.
+- Run from a LowBar checkout containing this script. The checkout is the read-only procedure source, never the UAT target; Git is not required.
 - Use a browser and a reviewer who can disable all network access for the offline report review.
-- Use a dedicated current-user environment for release validation. Gallery installation uses `Install-Module -Scope CurrentUser -Force`; ZIP dependency installation also uses the current-user scope. Existing user installations may therefore be replaced.
 - Choose a new evidence directory for each channel. Existing directories are never overwritten.
 
 ## Shortest meaningful smoke
@@ -26,8 +25,8 @@ Run each row on its required host, using the same published version. The runner 
 
 | Channel | Required host | Installation behavior |
 |---|---|---|
-| Gallery | Windows PowerShell 5.1 | Installs the published Gallery package and may acquire its declared Pester and PSScriptAnalyzer dependencies. |
-| GitHub ZIP | One PowerShell 7 host | Installs Pester 5.2.0+ and PSScriptAnalyzer 1.25.0+ separately, downloads the matching release ZIP, and installs its top-level `LowBar` directory into an isolated scratch module path. |
+| Gallery | Windows PowerShell 5.1 | Saves the published Gallery package and its declared Pester and PSScriptAnalyzer dependencies into an isolated scratch module path. |
+| GitHub ZIP | One PowerShell 7 host | Saves Pester 5.2.0+ and PSScriptAnalyzer 1.25.0+ separately into scratch, downloads the matching release ZIP, and installs its top-level `LowBar` directory into the same isolated module path. |
 
 Windows PowerShell 5.1:
 
@@ -45,7 +44,7 @@ $version = '<published-version>'
 
 For each row, the runner:
 
-1. Installs and imports the exact published version by name from outside the checkout.
+1. Installs and imports the exact published version by name from outside the checkout, then proves LowBar, Pester, and PSScriptAnalyzer all loaded from the scratch installation root.
 2. Requires exactly `Invoke-LowBar` and `New-LowBarConfig`, with no exported cmdlets, aliases, or variables.
 3. Generates `LowBarConfig.psd1` and confirms its default report selection is empty.
 4. Runs `Invoke-LowBar -ReportFormat Html`, proving the explicit parameter overrides that generated default.
@@ -68,9 +67,9 @@ The static asset checks cannot judge rendered readability, and the runner cannot
 
 Each channel directory contains:
 
-- `evidence.json` — host/version metadata, per-check pass/fail status, export lists, scratch/report paths, offline attestation, and overall `Passed` or `Failed`.
+- `evidence.json` — host/version metadata, per-check pass/fail status, export lists, the isolated module path, LowBar and dependency module bases, scratch/report paths, offline attestation, and overall `Passed` or `Failed`.
 - `transcript.txt` — installation and invocation output when execution reaches installation.
 - `LowBarConfig.psd1` — the generated target configuration.
 - The copied timestamped XML and HTML reports.
 
-Retain both channel directories with the release evidence. The release matrix passes only when both `evidence.json` files have `"Overall": "Passed"` and include a passed offline review and unchanged-repository check. Any failure blocks published-channel UAT completion; do not describe a smoke run, local artifact test, or unexecuted procedure as live UAT.
+Retain both channel directories with the release evidence. The release matrix passes only when both `evidence.json` files have `"Overall": "Passed"` and include a passed offline review and scratch-installation evidence. Any failure blocks published-channel UAT completion; do not describe a smoke run, local artifact test, or unexecuted procedure as live UAT.

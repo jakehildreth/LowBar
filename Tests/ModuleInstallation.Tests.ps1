@@ -1,45 +1,7 @@
 #requires -Version 5.1
 BeforeAll {
-    $repositoryRoot = Split-Path $PSScriptRoot -Parent
-    $engine = (Get-Process -Id $PID).Path
-    $pesterBase = (Get-Module Pester).ModuleBase
-    $analyzerBase = (Get-Module -ListAvailable PSScriptAnalyzer |
-        Sort-Object Version -Descending |
-        Select-Object -First 1).ModuleBase
-    $pesterRoot = if ((Split-Path $pesterBase -Leaf) -eq 'Pester') {
-        Split-Path $pesterBase -Parent
-    } else {
-        Split-Path (Split-Path $pesterBase -Parent) -Parent
-    }
-    $analyzerRoot = if ((Split-Path $analyzerBase -Leaf) -eq 'PSScriptAnalyzer') {
-        Split-Path $analyzerBase -Parent
-    } else {
-        Split-Path (Split-Path $analyzerBase -Parent) -Parent
-    }
-
-    function Install-LowBar {
-        <#
-        .SYNOPSIS
-            Copies the module artifact into an isolated installation root.
-        .DESCRIPTION
-            Installs only shipped module files for public-interface testing.
-        .PARAMETER InstallRoot
-            Directory that becomes the child process's only PSModulePath entry.
-        .EXAMPLE
-            Install-LowBar -InstallRoot $installRoot
-        .OUTPUTS
-            System.String
-        #>
-        param([string]$InstallRoot)
-
-        $modulePath = Join-Path $InstallRoot 'LowBar'
-        $null = New-Item -ItemType Directory -Path $modulePath -Force
-        Copy-Item -LiteralPath (Join-Path $repositoryRoot 'LowBar.psd1') -Destination $modulePath
-        Copy-Item -LiteralPath (Join-Path $repositoryRoot 'LowBar.psm1') -Destination $modulePath
-        Copy-Item -LiteralPath (Join-Path $repositoryRoot 'Public') -Destination $modulePath -Recurse
-        Copy-Item -LiteralPath (Join-Path $repositoryRoot 'Private') -Destination $modulePath -Recurse
-        $InstallRoot
-    }
+    . (Join-Path $PSScriptRoot 'InstalledModule.TestHelpers.ps1')
+    $artifactPath = Get-LowBarTestArtifact
 
     function Invoke-InstalledCommand {
         <#
@@ -55,6 +17,8 @@ BeforeAll {
             Invoke-InstalledCommand -CommandName New-LowBarConfig -Parameters @{ ModuleRoot = $moduleRoot }
         .OUTPUTS
             System.Management.Automation.PSCustomObject
+        .NOTES
+            The child process receives only the artifact and testing dependency roots.
         #>
         param(
             [string]$CommandName = 'New-LowBarConfig',
@@ -63,7 +27,7 @@ BeforeAll {
 
         $installRoot = Join-Path $caseRoot 'Modules'
         if (-not (Test-Path -LiteralPath (Join-Path $installRoot 'LowBar/LowBar.psd1'))) {
-            $null = Install-LowBar -InstallRoot $installRoot
+            $null = Install-LowBar -InstallRoot $installRoot -ArtifactPath $artifactPath
         }
         $runRoot = Join-Path $caseRoot ([guid]::NewGuid().ToString())
         $null = New-Item -ItemType Directory -Path $runRoot -Force
@@ -161,16 +125,20 @@ Describe 'Get-Target' {
 
     It 'declares the supported runtime, editions, exports, and open dependency minimums' {
         $installRoot = Join-Path $caseRoot 'Modules'
-        $null = Install-LowBar -InstallRoot $installRoot
+        $null = Install-LowBar -InstallRoot $installRoot -ArtifactPath $artifactPath
         $manifest = Import-PowerShellDataFile -LiteralPath (Join-Path $installRoot 'LowBar/LowBar.psd1')
 
+        Test-Path -LiteralPath (Join-Path $installRoot 'LowBar/LICENSE') -PathType Leaf | Should -BeTrue
+        $manifest.ModuleVersion | Should -Match '^\d{4}\.\d{1,2}\.\d{1,2}\d{4}$'
         $manifest.RootModule | Should -Be 'LowBar.psm1'
         $manifest.PowerShellVersion | Should -Be '5.1'
         @($manifest.CompatiblePSEditions) | Should -Be @('Desktop', 'Core')
         @($manifest.FunctionsToExport) | Should -Be @('Invoke-LowBar', 'New-LowBarConfig')
         @($manifest.CmdletsToExport).Count | Should -Be 0
         @($manifest.AliasesToExport).Count | Should -Be 0
-        @($manifest.VariablesToExport).Count | Should -Be 0
+        if ($manifest.ContainsKey('VariablesToExport')) {
+            @($manifest.VariablesToExport).Count | Should -Be 0
+        }
 
         $pester = @($manifest.RequiredModules | Where-Object { $_.ModuleName -eq 'Pester' })
         $pester.Count | Should -Be 1

@@ -14,6 +14,8 @@
     ./Build/Test-LowBarReleaseArtifact.ps1 -StagedModulePath $stage -GalleryPackagePath $package -ZipPath $zip
 .OUTPUTS
     None
+.NOTES
+    Verification failures are terminating errors and prevent publication.
 #>
 [CmdletBinding()]
 param(
@@ -44,6 +46,8 @@ function Get-ModuleFileHashTable {
         Get-ModuleFileHashTable -Root $stage -Channel Stage
     .OUTPUTS
         System.Object[]
+    .NOTES
+        Paths always use forward slashes for channel-independent comparison.
     #>
     [CmdletBinding()]
     [OutputType([object[]])]
@@ -69,7 +73,10 @@ function Get-ModuleFileHashTable {
             }
         } elseif ($Channel -eq 'Zip') {
             if (-not $relativePath.StartsWith('LowBar/', [StringComparison]::Ordinal)) {
-                throw "ZIP contains a file outside its LowBar container: '$relativePath'."
+                $PSCmdlet.ThrowTerminatingError([System.Management.Automation.ErrorRecord]::new(
+                    [System.IO.InvalidDataException]::new("ZIP contains a file outside its LowBar container: '$relativePath'."),
+                    'ZipFileOutsideModule', 'InvalidData', $relativePath
+                ))
             }
             $relativePath = $relativePath.Substring('LowBar/'.Length)
         }
@@ -115,7 +122,10 @@ try {
     }
 
     if ($failures.Count -gt 0) {
-        throw "Release artifact verification failed before publication:`n$($failures -join [Environment]::NewLine)"
+        $PSCmdlet.ThrowTerminatingError([System.Management.Automation.ErrorRecord]::new(
+            [System.IO.InvalidDataException]::new("Release artifact verification failed before publication:`n$($failures -join [Environment]::NewLine)"),
+            'ReleaseArtifactMismatch', 'InvalidData', $failures
+        ))
     }
 } finally {
     Remove-Item -LiteralPath $scratchPath -Recurse -Force -ErrorAction SilentlyContinue

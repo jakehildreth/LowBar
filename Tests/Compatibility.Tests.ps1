@@ -18,6 +18,8 @@ BeforeAll {
             New-CompatibilityModule -Path $TestDrive -PowerShellVersion '5.1' -CompatiblePSEditions Desktop, Core
         .OUTPUTS
             System.String
+        .NOTES
+            The fixture contains one public function and no behavioral tests.
         #>
         param(
             [string]$Path,
@@ -56,6 +58,8 @@ BeforeAll {
             Invoke-ManifestCompatibility -ModuleRoot $moduleRoot
         .OUTPUTS
             Pester.Run
+        .NOTES
+            Only the compatibility context is selected from the reusable suite.
         #>
         param(
             [string]$ModuleRoot,

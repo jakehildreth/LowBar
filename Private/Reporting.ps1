@@ -1,4 +1,6 @@
 #requires -Version 5.1
+$script:LowBarModuleRoot = Split-Path $PSScriptRoot -Parent
+
 function Resolve-StandardReportFormat {
     <#
     .SYNOPSIS
