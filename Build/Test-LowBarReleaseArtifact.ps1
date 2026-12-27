@@ -43,10 +43,10 @@ function Get-ModuleFileHashTable {
     .EXAMPLE
         Get-ModuleFileHashTable -Root $stage -Channel Stage
     .OUTPUTS
-        System.Collections.Generic.Dictionary[string,string]
+        System.Object[]
     #>
     [CmdletBinding()]
-    [OutputType([System.Collections.Generic.Dictionary[string, string]])]
+    [OutputType([object[]])]
     param(
         [Parameter(Mandatory)]
         [string]$Root,
