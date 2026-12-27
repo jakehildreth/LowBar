@@ -46,6 +46,15 @@
 .PARAMETER ConfigPath
     Path to a StandardModuleTestConfig.psd1. Falls back to one at ModuleRoot.
     Use this to share a single config across multiple modules.
+    MinimumPowerShellVersion defaults to 5.1. MaximumPowerShellVersion defaults
+    to null for no upper limit. Manifest editions are derived from this range.
+
+.PARAMETER MinimumPowerShellVersion
+    Lowest PowerShellVersion allowed in the module manifest. Overrides config.
+
+.PARAMETER MaximumPowerShellVersion
+    Highest PowerShellVersion allowed in the module manifest. Overrides config.
+    Pass $null explicitly for no upper limit.
 
 .PARAMETER ExcludeOutputTypeCheck
     Function names to skip the [OutputType()] check.
@@ -117,6 +126,11 @@
 
     Overrides the config file and disables the OTBS check for this run.
 
+.EXAMPLE
+    .\Invoke-StandardModuleTests.ps1 -ModuleRoot 'C:\Code\Deck' -MinimumPowerShellVersion '7.4'
+
+    Requires PowerShell 7.4 or later and Core compatibility for Deck.
+
 .OUTPUTS
     [Pester.Run] when -Passthru is specified; nothing otherwise.
 
@@ -143,6 +157,13 @@ param(
 
     [Parameter()]
     [string]$ConfigPath,
+
+    [Parameter()]
+    [version]$MinimumPowerShellVersion,
+
+    [Parameter()]
+    [AllowNull()]
+    [version]$MaximumPowerShellVersion,
 
     # Module.FunctionConventions.Tests.ps1 opt-outs
     [Parameter()]
@@ -338,9 +359,25 @@ $effectiveExcludeTestCoverage = if ($bp.ContainsKey('ExcludeTestCoverageCheck'))
     $cfg.ExcludeTestCoverageCheck
 } else { @() }
 
+$effectiveMinimumPowerShellVersion = if ($bp.ContainsKey('MinimumPowerShellVersion')) {
+    $MinimumPowerShellVersion
+} elseif ($cfg -and $cfg.ContainsKey('MinimumPowerShellVersion')) {
+    [version]$cfg.MinimumPowerShellVersion
+} else { [version]'5.1' }
+
+$effectiveMaximumPowerShellVersion = if ($bp.ContainsKey('MaximumPowerShellVersion')) {
+    $MaximumPowerShellVersion
+} elseif ($cfg -and $cfg.ContainsKey('MaximumPowerShellVersion') -and $null -ne $cfg.MaximumPowerShellVersion) {
+    [version]$cfg.MaximumPowerShellVersion
+} else { $null }
+
 # --- Build containers ---
 
-$manifestData = @{ ModuleRoot = $ModuleRoot }
+$manifestData = @{
+    ModuleRoot = $ModuleRoot
+    MinimumPowerShellVersion = $effectiveMinimumPowerShellVersion
+    MaximumPowerShellVersion = $effectiveMaximumPowerShellVersion
+}
 
 $psaData = @{ ModuleRoot = $ModuleRoot }
 if ($ScanPaths)    { $psaData['ScanPaths']    = $ScanPaths }

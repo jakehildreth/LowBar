@@ -25,6 +25,12 @@
 .PARAMETER Preset
     Starting point for the configuration. Defaults to 'Default'.
 
+.PARAMETER MinimumPowerShellVersion
+    Lowest PowerShellVersion allowed in the module manifest. Defaults to 5.1.
+
+.PARAMETER MaximumPowerShellVersion
+    Highest PowerShellVersion allowed in the module manifest. Omit for no maximum.
+
 .PARAMETER DisableOutputTypeCheck
     Disable the [OutputType()] requirement for this module.
 
@@ -63,6 +69,12 @@
 
     Generates a Default config with only the OTBS check disabled.
 
+.EXAMPLE
+    .\New-StandardModuleTestConfig.ps1 -ModuleRoot 'C:\Code\Deck' -MinimumPowerShellVersion '7.4'
+
+    Generates a Core-compatible range for Deck with PowerShell 7.4 as the minimum
+    and no maximum.
+
 .OUTPUTS
     [System.IO.FileInfo] The generated config file.
 
@@ -81,6 +93,13 @@ param(
     [Parameter()]
     [ValidateSet('Default', 'Lenient', 'Strict')]
     [string]$Preset = 'Default',
+
+    [Parameter()]
+    [version]$MinimumPowerShellVersion = '5.1',
+
+    [Parameter()]
+    [AllowNull()]
+    [version]$MaximumPowerShellVersion = $null,
 
     [Parameter()]
     [switch]$DisableOutputTypeCheck,
@@ -111,6 +130,22 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'Private\Reporting.ps1')
 $null = Resolve-StandardReportFormat -Selection $ReportFormat
 $reportFormatLiteral = ($ReportFormat | ForEach-Object { "'$_'" }) -join ', '
+$maximumPowerShellVersionLiteral = if ($null -eq $MaximumPowerShellVersion) {
+    '$null'
+} else {
+    "'$MaximumPowerShellVersion'"
+}
+
+if ($null -ne $MaximumPowerShellVersion -and $MaximumPowerShellVersion -lt $MinimumPowerShellVersion) {
+    $PSCmdlet.ThrowTerminatingError(
+        [System.Management.Automation.ErrorRecord]::new(
+            [System.InvalidOperationException]::new("MaximumPowerShellVersion '$MaximumPowerShellVersion' cannot be less than MinimumPowerShellVersion '$MinimumPowerShellVersion'."),
+            'InvalidPowerShellVersionRange',
+            [System.Management.Automation.ErrorCategory]::InvalidArgument,
+            $MaximumPowerShellVersion
+        )
+    )
+}
 
 if (-not (Test-Path $ModuleRoot)) {
     $PSCmdlet.ThrowTerminatingError(
@@ -189,6 +224,10 @@ $content = @"
 @{
     # Optional Html, Markdown, Terminal, All, or None. XML is always enabled.
     ReportFormat = @($reportFormatLiteral)
+
+    # Manifest PowerShellVersion must be in this range. A null maximum has no upper limit.
+    MinimumPowerShellVersion = '$MinimumPowerShellVersion'
+    MaximumPowerShellVersion = $maximumPowerShellVersionLiteral
 
     # -------------------------------------------------------------------------
     # Module.FunctionConventions.Tests.ps1

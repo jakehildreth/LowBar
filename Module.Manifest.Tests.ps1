@@ -8,10 +8,19 @@
 param(
     # Absolute path to the module root directory (where the .psd1 lives).
     [Parameter(Mandatory)]
-    [string]$ModuleRoot
+    [string]$ModuleRoot,
+
+    [version]$MinimumPowerShellVersion = '5.1',
+
+    [AllowNull()]
+    [version]$MaximumPowerShellVersion = $null
 )
 
 BeforeDiscovery {
+    if ($null -ne $MaximumPowerShellVersion -and $MaximumPowerShellVersion -lt $MinimumPowerShellVersion) {
+        throw "MaximumPowerShellVersion '$MaximumPowerShellVersion' cannot be less than MinimumPowerShellVersion '$MinimumPowerShellVersion'."
+    }
+
     $manifestFile = Get-ChildItem -Path $ModuleRoot -Filter '*.psd1' -File |
         Select-Object -First 1
 
@@ -60,19 +69,26 @@ Describe 'Module Manifest - <ModuleName>' -Tag 'Unit', 'Manifest' -ForEach @(@{ 
     }
 
     Context 'PowerShell compatibility' {
-        It 'should target PowerShell 5.1 or lower as minimum version' {
+        It 'should target a PowerShell version within the configured range' {
             $manifest = Test-ModuleManifest -Path $ManifestPath -ErrorAction SilentlyContinue
-            [version]$manifest.PowerShellVersion | Should -BeLessOrEqual ([version]'5.1') -Because "Recommendation: Make the module compatible with PowerShell 5.1 and set PowerShellVersion to '5.1' or lower in the manifest."
+            [version]$manifest.PowerShellVersion | Should -BeGreaterOrEqual $MinimumPowerShellVersion -Because "Recommendation: Set PowerShellVersion to '$MinimumPowerShellVersion' or higher in the manifest."
+            if ($null -ne $MaximumPowerShellVersion) {
+                [version]$manifest.PowerShellVersion | Should -BeLessOrEqual $MaximumPowerShellVersion -Because "Recommendation: Set PowerShellVersion to '$MaximumPowerShellVersion' or lower in the manifest."
+            }
         }
 
-        It 'should declare Desktop edition compatibility' {
-            $manifest = Test-ModuleManifest -Path $ManifestPath -ErrorAction SilentlyContinue
-            $manifest.CompatiblePSEditions | Should -Contain 'Desktop' -Because "Recommendation: Verify Windows PowerShell compatibility and add 'Desktop' to CompatiblePSEditions."
+        if ($MinimumPowerShellVersion -lt [version]'6.0') {
+            It 'should declare Desktop edition compatibility' {
+                $manifest = Test-ModuleManifest -Path $ManifestPath -ErrorAction SilentlyContinue
+                $manifest.CompatiblePSEditions | Should -Contain 'Desktop' -Because "Recommendation: Verify Windows PowerShell compatibility and add 'Desktop' to CompatiblePSEditions."
+            }
         }
 
-        It 'should declare Core edition compatibility' {
-            $manifest = Test-ModuleManifest -Path $ManifestPath -ErrorAction SilentlyContinue
-            $manifest.CompatiblePSEditions | Should -Contain 'Core' -Because "Recommendation: Verify PowerShell Core compatibility and add 'Core' to CompatiblePSEditions."
+        if ($null -eq $MaximumPowerShellVersion -or $MaximumPowerShellVersion -ge [version]'6.0') {
+            It 'should declare Core edition compatibility' {
+                $manifest = Test-ModuleManifest -Path $ManifestPath -ErrorAction SilentlyContinue
+                $manifest.CompatiblePSEditions | Should -Contain 'Core' -Because "Recommendation: Verify PowerShell Core compatibility and add 'Core' to CompatiblePSEditions."
+            }
         }
     }
 
