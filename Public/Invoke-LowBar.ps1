@@ -1,11 +1,11 @@
 #requires -Version 5.1
-#requires -Modules @{ ModuleName = 'Pester'; ModuleVersion = '5.2.0' }, @{ ModuleName = 'PSScriptAnalyzer'; ModuleVersion = '1.25.0' }
+function Invoke-LowBar {
 <#
 .SYNOPSIS
-    Runs the standard module test suite against a given PowerShell module.
+    Runs the LowBar hygiene suite against a target PowerShell module.
 
 .DESCRIPTION
-    Invokes the full standard module test suite from this same directory:
+    Invokes seven reusable suites from LowBar's installed private test directory:
       Module.Manifest.Tests.ps1
       Module.ScriptAnalyzer.Tests.ps1
       Module.CBH.Tests.ps1
@@ -25,7 +25,7 @@
     in every report format, including XML. Other outcomes appear in a secondary
     section. HTML works offline. No browser is opened.
 
-    If a StandardModuleTestConfig.psd1 exists in $ModuleRoot, it is loaded
+    If a LowBarConfig.psd1 exists in $ModuleRoot, it is loaded
     automatically to set defaults for each check. Explicit parameters always
     override the config file.
 
@@ -44,8 +44,9 @@
     Path to a PSScriptAnalyzerSettings.psd1. Falls back to one at ModuleRoot.
 
 .PARAMETER ConfigPath
-    Path to a StandardModuleTestConfig.psd1. Falls back to one at ModuleRoot.
-    Use this to share a single config across multiple modules.
+    Path to a LowBarConfig.psd1. Falls back to one at ModuleRoot.
+    Use this to share a single config across multiple modules. Without an
+    explicit path, an old default configuration produces an actionable error.
     MinimumPowerShellVersion defaults to 5.1. MaximumPowerShellVersion defaults
     to null for no upper limit. Manifest editions are derived from this range.
 
@@ -110,24 +111,24 @@
     Explicit values override configuration. XML is always enabled.
 
 .EXAMPLE
-    .\Invoke-StandardModuleTests.ps1 -ModuleRoot 'C:\Code\MyModule'
+    Invoke-LowBar -ModuleRoot 'C:\Code\MyModule'
 
-    Runs the suite, reading StandardModuleTestConfig.psd1 from the module root
+    Runs the suite, reading LowBarConfig.psd1 from the module root
     if present.
 
 .EXAMPLE
-    .\Invoke-StandardModuleTests.ps1 -ModuleRoot 'C:\Code\MyModule' -ReportFormat Html,Markdown
+    Invoke-LowBar -ModuleRoot 'C:\Code\MyModule' -ReportFormat Html,Markdown
 
     Writes timestamped XML, HTML, and Markdown from one run. Select All to
     append the terminal report too. Select None to override configured reports.
 
 .EXAMPLE
-    .\Invoke-StandardModuleTests.ps1 -ModuleRoot 'C:\Code\MyModule' -SkipOTBSCheck
+    Invoke-LowBar -ModuleRoot 'C:\Code\MyModule' -SkipOTBSCheck
 
     Overrides the config file and disables the OTBS check for this run.
 
 .EXAMPLE
-    .\Invoke-StandardModuleTests.ps1 -ModuleRoot 'C:\Code\Deck' -MinimumPowerShellVersion '7.4'
+    Invoke-LowBar -ModuleRoot 'C:\Code\Deck' -MinimumPowerShellVersion '7.4'
 
     Requires PowerShell 7.4 or later and Core compatibility for Deck.
 
@@ -137,9 +138,9 @@
 .NOTES
     Requires PowerShell 5.1+, Pester 5.2.0+, and PSScriptAnalyzer 1.25.0+.
     Missing or older dependencies stop the script before tests run.
-    Keep this script, Private/ (including Fonts/), and all Module.*.Tests.ps1 files together;
-    point -ModuleRoot at any module to run the full standard suite.
-    Generate a config file with: .\New-StandardModuleTestConfig.ps1 -ModuleRoot '...'
+    Runtime tests, reporting code, fonts, and notices resolve from LowBar's installation.
+    Target configuration, analyzer settings, tests, and default reports use ModuleRoot.
+    Generate a config file with: New-LowBarConfig -ModuleRoot '...'
 #>
 [CmdletBinding()]
 param(
@@ -222,8 +223,7 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
-$testLibRoot = $PSScriptRoot
-. (Join-Path $testLibRoot 'Private\Reporting.ps1')
+$testLibRoot = Join-Path $script:LowBarModuleRoot 'Private/Tests'
 
 if (-not (Test-Path -LiteralPath $ModuleRoot -PathType Container)) {
     $PSCmdlet.ThrowTerminatingError(
@@ -236,17 +236,29 @@ if (-not (Test-Path -LiteralPath $ModuleRoot -PathType Container)) {
     )
 }
 
+$oldConfigPath = Join-Path $ModuleRoot 'StandardModuleTestConfig.psd1'
+if (-not $ConfigPath -and (Test-Path -LiteralPath $oldConfigPath)) {
+    $PSCmdlet.ThrowTerminatingError(
+        [System.Management.Automation.ErrorRecord]::new(
+            [System.InvalidOperationException]::new("The old default configuration '$oldConfigPath' is not supported. Remove it and use New-LowBarConfig to generate 'LowBarConfig.psd1', then rerun Invoke-LowBar."),
+            'ObsoleteConfigFound',
+            [System.Management.Automation.ErrorCategory]::InvalidOperation,
+            $oldConfigPath
+        )
+    )
+}
+
 if (-not $OutputPath) {
     $OutputPath = Join-Path $ModuleRoot 'Tests'
 }
 
-# --- Load config file (StandardModuleTestConfig.psd1) ---
+# --- Load config file (LowBarConfig.psd1) ---
 
 $cfg = $null
 $resolvedConfigPath = if ($ConfigPath -and (Test-Path $ConfigPath)) {
     $ConfigPath
 } else {
-    $rootConfig = Join-Path $ModuleRoot 'StandardModuleTestConfig.psd1'
+    $rootConfig = Join-Path $ModuleRoot 'LowBarConfig.psd1'
     if (Test-Path $rootConfig) { $rootConfig } else { $null }
 }
 if ($resolvedConfigPath) {
@@ -266,7 +278,7 @@ if ($bp.ContainsKey('ReportFormat')) {
 $reportFormats = @(Resolve-StandardReportFormat -Selection $selection)
 
 $moduleFile = Get-ChildItem -LiteralPath $ModuleRoot -Filter '*.psd1' -File |
-    Where-Object { $_.Name -ne 'StandardModuleTestConfig.psd1' } |
+    Where-Object { $_.Name -ne 'LowBarConfig.psd1' } |
     Select-Object -First 1
 $moduleName = if ($moduleFile) { $moduleFile.BaseName } else { (Get-Item -LiteralPath $ModuleRoot).Name }
 $runTimestamp = (Get-Date).ToUniversalTime().ToString("yyyyMMdd'T'HHmmssfff'Z'", [cultureinfo]::InvariantCulture)
@@ -515,4 +527,5 @@ if ($runError) { $PSCmdlet.ThrowTerminatingError($runError) }
 
 if ($Passthru.IsPresent) {
     return $result
+}
 }

@@ -3,19 +3,57 @@ BeforeAll {
     $repositoryRoot = Split-Path $PSScriptRoot -Parent
     $engine = (Get-Process -Id $PID).Path
     $pesterVersion = (Get-Module Pester).Version.ToString()
+    $pesterBase = (Get-Module Pester).ModuleBase
+    $analyzerBase = (Get-Module -ListAvailable PSScriptAnalyzer |
+        Sort-Object Version -Descending |
+        Select-Object -First 1).ModuleBase
+    $pesterRoot = if ((Split-Path $pesterBase -Leaf) -eq 'Pester') {
+        Split-Path $pesterBase -Parent
+    } else {
+        Split-Path (Split-Path $pesterBase -Parent) -Parent
+    }
+    $analyzerRoot = if ((Split-Path $analyzerBase -Leaf) -eq 'PSScriptAnalyzer') {
+        Split-Path $analyzerBase -Parent
+    } else {
+        Split-Path (Split-Path $analyzerBase -Parent) -Parent
+    }
 
-    function Invoke-RunnerCase {
+    function Install-LowBar {
         <#
         .SYNOPSIS
-            Runs a fixture through the public runner in an isolated process.
+            Copies the module artifact into an isolated installation root.
+        .DESCRIPTION
+            Installs only shipped module files for public-interface testing.
+        .PARAMETER InstallRoot
+            Directory that becomes a child process PSModulePath entry.
+        .EXAMPLE
+            Install-LowBar -InstallRoot $installRoot
+        .OUTPUTS
+            System.String
+        #>
+        param([string]$InstallRoot)
+
+        $modulePath = Join-Path $InstallRoot 'LowBar'
+        $null = New-Item -ItemType Directory -Path $modulePath -Force
+        Copy-Item -LiteralPath (Join-Path $repositoryRoot 'LowBar.psd1') -Destination $modulePath
+        Copy-Item -LiteralPath (Join-Path $repositoryRoot 'LowBar.psm1') -Destination $modulePath
+        Copy-Item -LiteralPath (Join-Path $repositoryRoot 'Public') -Destination $modulePath -Recurse
+        Copy-Item -LiteralPath (Join-Path $repositoryRoot 'Private') -Destination $modulePath -Recurse
+        $InstallRoot
+    }
+
+    function Invoke-ReportCase {
+        <#
+        .SYNOPSIS
+            Runs a fixture through installed Invoke-LowBar in an isolated process.
         .DESCRIPTION
             Captures native results, errors, presentation, and generated files.
         .PARAMETER Parameters
-            Arguments for the standard runner.
+            Arguments for Invoke-LowBar.
         .PARAMETER Setup
             Child-process setup for third-party boundary failures or fixtures.
         .EXAMPLE
-            Invoke-RunnerCase -Parameters @{ ReportFormat = @('All') }
+            Invoke-ReportCase -Parameters @{ ReportFormat = @('All') }
         .OUTPUTS
             System.Management.Automation.PSCustomObject
         #>
@@ -26,20 +64,29 @@ BeforeAll {
 
         $Parameters.ModuleRoot = $moduleRoot
         if (-not $Parameters.ContainsKey('Tag')) { $Parameters.Tag = @('Formatting') }
+        $installRoot = Join-Path $caseRoot 'Modules'
+        if (-not (Test-Path -LiteralPath (Join-Path $installRoot 'LowBar/LowBar.psd1'))) {
+            $null = Install-LowBar -InstallRoot $installRoot
+        }
+        $modulePath = @($installRoot, $pesterRoot, $analyzerRoot) -join [IO.Path]::PathSeparator
+        $unrelatedPath = Join-Path $caseRoot 'Elsewhere'
+        $null = New-Item -ItemType Directory -Path $unrelatedPath -Force
         $parameterPath = Join-Path $caseRoot 'parameters.clixml'
         $resultPath = Join-Path $caseRoot 'result.clixml'
         $Parameters | Export-Clixml -LiteralPath $parameterPath
         $command = @"
 `$ErrorActionPreference = 'Stop'
-`$env:PSModulePath = '$env:PSModulePath'
-Import-Module Pester -RequiredVersion '$pesterVersion'
-$Setup
+Import-Module Microsoft.PowerShell.Utility, Microsoft.PowerShell.Management
 try {
+    `$env:PSModulePath = '$modulePath'
+    Set-Location -LiteralPath '$unrelatedPath'
+    Import-Module LowBar -Force
+    $Setup
     `$parameters = Import-Clixml -LiteralPath '$parameterPath'
-    `$objects = @(& '$repositoryRoot\Invoke-StandardModuleTests.ps1' @parameters)
+    `$objects = @(Invoke-LowBar @parameters)
     @{ Objects = `$objects; Error = `$null } | Export-Clixml -LiteralPath '$resultPath'
 } catch {
-    @{ Objects = @(); Error = `$_.ToString() } | Export-Clixml -LiteralPath '$resultPath'
+    @{ Objects = @(); Error = (`$_.ToString() + [Environment]::NewLine + `$_.ScriptStackTrace) } | Export-Clixml -LiteralPath '$resultPath'
 }
 "@
         $encodedCommand = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($command))
@@ -54,7 +101,7 @@ try {
     }
 }
 
-Describe 'Maintainer reports through the standard runner' {
+Describe 'Maintainer reports through Invoke-LowBar' {
     BeforeEach {
         $caseRoot = Join-Path $TestDrive ([guid]::NewGuid().ToString())
         $moduleRoot = Join-Path $caseRoot 'Sample'
@@ -88,17 +135,8 @@ Export-ModuleMember -Function Get-Sample
         New-ModuleManifest -Path (Join-Path $moduleRoot 'Sample.psd1') -RootModule 'Sample.psm1' -ModuleVersion '1.0' -Author 'Fixture' -Description 'Reporting fixture' -PowerShellVersion '5.1' -CompatiblePSEditions Desktop,Core -FunctionsToExport Get-Sample
     }
 
-    It 'declares the supported PowerShell and module minimum versions' {
-        $runner = Join-Path $repositoryRoot 'Invoke-StandardModuleTests.ps1'
-        $syntax = [System.Management.Automation.Language.Parser]::ParseFile($runner, [ref]$null, [ref]$null)
-        $syntax.ScriptRequirements.RequiredPSVersion | Should -Be ([version]'5.1')
-        $modules = @($syntax.ScriptRequirements.RequiredModules)
-        ($modules | Where-Object Name -eq 'Pester').Version | Should -Be ([version]'5.2.0')
-        ($modules | Where-Object Name -eq 'PSScriptAnalyzer').Version | Should -Be ([version]'1.25.0')
-    }
-
     It 'always writes timestamped native XML and returns only the Pester result with Passthru' {
-        $run = Invoke-RunnerCase -Parameters @{ Passthru = $true }
+        $run = Invoke-ReportCase -Parameters @{ Passthru = $true }
         $run.Error | Should -BeNullOrEmpty
         $run.Objects.Count | Should -Be 1
         $run.Objects[0].Version.ToString() | Should -Be $pesterVersion
@@ -110,7 +148,7 @@ Export-ModuleMember -Function Get-Sample
 
     It 'writes all selected reports from one run, grouped by source file, without success-stream text' {
         Add-Content -LiteralPath (Join-Path $moduleRoot 'Public\Get-Sample.ps1') -Value "`t# failing formatting   "
-        $run = Invoke-RunnerCase -Parameters @{ ReportFormat = @('All') }
+        $run = Invoke-ReportCase -Parameters @{ ReportFormat = @('All') }
         $run.Error | Should -BeNullOrEmpty
         $run.Objects.Count | Should -Be 0
         $reports = @($run.Files | Where-Object { $_.Extension -in '.xml', '.html', '.md' })
@@ -132,7 +170,7 @@ Export-ModuleMember -Function Get-Sample
 
     It 'makes HTML recommendations visible before expandable diagnostics and labels files clearly' {
         Add-Content -LiteralPath (Join-Path $moduleRoot 'Public\Get-Sample.ps1') -Value "`t# failing formatting   "
-        $run = Invoke-RunnerCase -Parameters @{ ReportFormat = @('Html') }
+        $run = Invoke-ReportCase -Parameters @{ ReportFormat = @('Html') }
         $run.Error | Should -BeNullOrEmpty
         $html = Get-Content -LiteralPath ($run.Files | Where-Object Extension -eq '.html').FullName -Raw
         $html | Should -Match '<title>Sample - LowBar hygiene report</title>'
@@ -154,7 +192,7 @@ Export-ModuleMember -Function Get-Sample
     }
 
     It 'starts HTML in dark mode with a light-mode control and embedded licensed fonts' {
-        $run = Invoke-RunnerCase -Parameters @{ ReportFormat = @('Html') }
+        $run = Invoke-ReportCase -Parameters @{ ReportFormat = @('Html') }
         $run.Error | Should -BeNullOrEmpty
         $html = Get-Content -LiteralPath ($run.Files | Where-Object Extension -eq '.html').FullName -Raw
         $html | Should -Match '<html[^>]+data-theme="dark"'
@@ -188,7 +226,7 @@ Export-ModuleMember -Function Get-Sample
     }
 
     It 'keeps identical HTML file names distinct and escapes prominent recommendations' {
-        $run = Invoke-RunnerCase -Parameters @{ ReportFormat = @('Html') } -Setup @'
+        $run = Invoke-ReportCase -Parameters @{ ReportFormat = @('Html') } -Setup @'
 function Invoke-Pester {
     param($Configuration)
     $Configuration.Run.Container = @(New-PesterContainer -ScriptBlock {
@@ -215,7 +253,7 @@ function Invoke-Pester {
 
     It 'includes actionable formatting recommendations in every report and native failure result' {
         Add-Content -LiteralPath (Join-Path $moduleRoot 'Public\Get-Sample.ps1') -Value "`t# failing formatting   "
-        $run = Invoke-RunnerCase -Parameters @{ ReportFormat = @('All'); Passthru = $true }
+        $run = Invoke-ReportCase -Parameters @{ ReportFormat = @('All'); Passthru = $true }
         $run.Error | Should -BeNullOrEmpty
         $result = $run.Objects[0]
         $result.FailedCount | Should -Be 2
@@ -259,7 +297,7 @@ function Get-Sample {
         $manifestPath = Join-Path $moduleRoot 'Sample.psd1'
         $manifestText = Get-Content -LiteralPath $manifestPath -Raw
         Set-Content -LiteralPath $manifestPath -Value ($manifestText -replace "(?m)^Author\s*=.*$", "Author = ''")
-        $run = Invoke-RunnerCase -Parameters @{ Tag = @($Suite); ReportFormat = @('All'); Passthru = $true }
+        $run = Invoke-ReportCase -Parameters @{ Tag = @($Suite); ReportFormat = @('All'); Passthru = $true }
         $run.Error | Should -BeNullOrEmpty
         $run.Objects[0].FailedBlocks.Count | Should -Be 0 -Because $run.Console
         $run.Objects[0].FailedCount | Should -BeGreaterThan 0
@@ -280,7 +318,7 @@ function Get-Sample {
     }
 
     It 'does not recommend changes for complete comment-based help' {
-        $run = Invoke-RunnerCase -Parameters @{ Tag = @('CBH'); ReportFormat = @('All'); Passthru = $true }
+        $run = Invoke-ReportCase -Parameters @{ Tag = @('CBH'); ReportFormat = @('All'); Passthru = $true }
         $run.Error | Should -BeNullOrEmpty
         $run.Objects[0].FailedBlocks.Count | Should -Be 0
         $run.Objects[0].FailedCount | Should -Be 0
@@ -290,7 +328,7 @@ function Get-Sample {
     }
 
     It 'preserves documented help after manifest import tests unload the module' {
-        $run = Invoke-RunnerCase -Parameters @{ Tag = @('Manifest', 'CBH'); ReportFormat = @('All'); Passthru = $true }
+        $run = Invoke-ReportCase -Parameters @{ Tag = @('Manifest', 'CBH'); ReportFormat = @('All'); Passthru = $true }
         $run.Error | Should -BeNullOrEmpty
         $run.Objects[0].FailedBlocks.Count | Should -Be 0 -Because $run.Console
         $helpChecks = @($run.Objects[0].Tests | Where-Object { ($_.ExpandedPath -join '.') -like 'Comment-Based Help*' })
@@ -325,7 +363,7 @@ function Get-Sample {
     1
 }
 '@
-        $run = Invoke-RunnerCase -Parameters @{ Tag = @('Manifest', 'CBH'); ReportFormat = @('All'); Passthru = $true }
+        $run = Invoke-ReportCase -Parameters @{ Tag = @('Manifest', 'CBH'); ReportFormat = @('All'); Passthru = $true }
         $run.Error | Should -BeNullOrEmpty
         $run.Objects[0].FailedContainers.Count | Should -Be 0 -Because $run.Console
         $run.Objects[0].FailedBlocks.Count | Should -Be 0
@@ -336,7 +374,7 @@ function Get-Sample {
     }
 
     It 'includes unexpected-error guidance in XML when human-readable reports are disabled' {
-        $run = Invoke-RunnerCase -Parameters @{ ReportFormat = @('None'); Passthru = $true } -Setup @'
+        $run = Invoke-ReportCase -Parameters @{ ReportFormat = @('None'); Passthru = $true } -Setup @'
 function Invoke-Pester {
     param($Configuration)
     $Configuration.Run.Container = @(New-PesterContainer -ScriptBlock {
@@ -360,15 +398,15 @@ function Invoke-Pester {
     }
 
     It 'honors config selections and lets explicit None override them without deleting reports' {
-        Set-Content -LiteralPath (Join-Path $moduleRoot 'StandardModuleTestConfig.psd1') -Value "@{ ReportFormat = @('Html') }"
-        $settings = Import-PowerShellDataFile -LiteralPath (Join-Path $moduleRoot 'StandardModuleTestConfig.psd1')
+        Set-Content -LiteralPath (Join-Path $moduleRoot 'LowBarConfig.psd1') -Value "@{ ReportFormat = @('Html') }"
+        $settings = Import-PowerShellDataFile -LiteralPath (Join-Path $moduleRoot 'LowBarConfig.psd1')
         $settings.ReportFormat | Should -Contain 'Html'
-        $configured = Invoke-RunnerCase
+        $configured = Invoke-ReportCase
         $configured.Error | Should -BeNullOrEmpty
         @($configured.Files | Where-Object Extension -eq '.html').Count | Should -Be 1
         $firstHtml = ($configured.Files | Where-Object Extension -eq '.html').FullName
         $original = Get-Content -LiteralPath $firstHtml -Raw
-        $overridden = Invoke-RunnerCase -Parameters @{ ReportFormat = @('None') }
+        $overridden = Invoke-ReportCase -Parameters @{ ReportFormat = @('None') }
         $overridden.Error | Should -BeNullOrEmpty
         @($overridden.Files | Where-Object Extension -eq '.xml').Count | Should -Be 2
         @($overridden.Files | Where-Object Extension -eq '.html').Count | Should -Be 1
@@ -376,7 +414,7 @@ function Invoke-Pester {
     }
 
     It 'writes truthful incomplete reports after a catchable Pester failure and preserves the run error' {
-        $run = Invoke-RunnerCase -Parameters @{ ReportFormat = @('All'); Passthru = $true } -Setup @'
+        $run = Invoke-ReportCase -Parameters @{ ReportFormat = @('All'); Passthru = $true } -Setup @'
 function Invoke-Pester { throw ('<script>literal & failure</script>' + [Environment]::NewLine + 'second line ```') }
 '@
         $run.Error | Should -Match 'literal & failure'
@@ -396,10 +434,10 @@ function Invoke-Pester { throw ('<script>literal & failure</script>' + [Environm
 
     It 'rejects timestamp collisions before running tests and preserves previous reports' {
         $fixedTime = "function Get-Date { [datetime]'2026-10-27T01:00:00Z' }"
-        $first = Invoke-RunnerCase -Setup $fixedTime
+        $first = Invoke-ReportCase -Setup $fixedTime
         $first.Error | Should -BeNullOrEmpty
         $original = Get-Content -LiteralPath $first.Files[0].FullName -Raw
-        $second = Invoke-RunnerCase -Setup $fixedTime
+        $second = Invoke-ReportCase -Setup $fixedTime
         $second.Error | Should -Match 'Report already exists'
         $second.Console | Should -Not -Match 'Pester v'
         $second.Files.Count | Should -Be 1
@@ -407,7 +445,7 @@ function Invoke-Pester { throw ('<script>literal & failure</script>' + [Environm
     }
 
     It 'attempts human reports after native XML export fails and does not return a success result' {
-        $run = Invoke-RunnerCase -Parameters @{ ReportFormat = @('All'); Passthru = $true } -Setup @'
+        $run = Invoke-ReportCase -Parameters @{ ReportFormat = @('All'); Passthru = $true } -Setup @'
 function ConvertTo-NUnitReport { throw 'Native exporter failed' }
 '@
         $run.Error | Should -Match 'Xml report'
@@ -424,15 +462,15 @@ function ConvertTo-NUnitReport { throw 'Native exporter failed' }
         @{ Label = 'mixed None'; Selection = @('None', 'Terminal') }
         @{ Label = 'unknown format'; Selection = @('Json') }
     ) {
-        $run = Invoke-RunnerCase -Parameters @{ ReportFormat = $Selection }
+        $run = Invoke-ReportCase -Parameters @{ ReportFormat = $Selection }
         $run.Error | Should -Not -BeNullOrEmpty
         $run.Files.Count | Should -Be 0
         $run.Console | Should -Not -Match 'Pester v'
     }
 
     It 'rejects invalid configured values before running tests' {
-        Set-Content -LiteralPath (Join-Path $moduleRoot 'StandardModuleTestConfig.psd1') -Value '@{ ReportFormat = 42 }'
-        $run = Invoke-RunnerCase
+        Set-Content -LiteralPath (Join-Path $moduleRoot 'LowBarConfig.psd1') -Value '@{ ReportFormat = 42 }'
+        $run = Invoke-ReportCase
         $run.Error | Should -Match 'ReportFormat accepts'
         $run.Files.Count | Should -Be 0
         $run.Console | Should -Not -Match 'Pester v'
@@ -448,7 +486,7 @@ function ConvertTo-NUnitReport {
     Pester\ConvertTo-NUnitReport -Result `$Result -AsString:`$AsString
 }
 "@
-        $run = Invoke-RunnerCase -Parameters @{ ReportFormat = @('All'); Passthru = $true } -Setup $setup
+        $run = Invoke-ReportCase -Parameters @{ ReportFormat = @('All'); Passthru = $true } -Setup $setup
         $run.Error | Should -Match 'Html report'
         $run.Error | Should -Match ([regex]::Escape($collision))
         $run.Objects.Count | Should -Be 0
@@ -467,7 +505,7 @@ function Invoke-Pester {
     throw 'Original Pester failure'
 }
 "@
-        $run = Invoke-RunnerCase -Parameters @{ ReportFormat = @('All') } -Setup $setup
+        $run = Invoke-ReportCase -Parameters @{ ReportFormat = @('All') } -Setup $setup
         $run.Error | Should -Match 'Original Pester failure'
         $run.Error | Should -Match 'Html report'
         @($run.Files | Where-Object Extension -eq '.md').Count | Should -Be 1
@@ -485,7 +523,7 @@ function Invoke-Pester {
         @{ Label = 'Html,Markdown,Terminal'; Selection = @('Html', 'Markdown', 'Terminal'); Extensions = @('.xml', '.html', '.md') }
     ) {
         $outputPath = Join-Path $caseRoot 'custom reports'
-        $run = Invoke-RunnerCase -Parameters @{ ReportFormat = $Selection; OutputPath = $outputPath }
+        $run = Invoke-ReportCase -Parameters @{ ReportFormat = $Selection; OutputPath = $outputPath }
         $run.Error | Should -BeNullOrEmpty
         $run.Files.Count | Should -Be $Extensions.Count
         foreach ($extension in $Extensions) { $run.Files.Extension | Should -Contain $extension }
@@ -495,8 +533,8 @@ function Invoke-Pester {
     }
 
     It 'accepts the empty default config without enabling human-readable reports' {
-        Set-Content -LiteralPath (Join-Path $moduleRoot 'StandardModuleTestConfig.psd1') -Value '@{}'
-        $run = Invoke-RunnerCase
+        Set-Content -LiteralPath (Join-Path $moduleRoot 'LowBarConfig.psd1') -Value '@{}'
+        $run = Invoke-ReportCase
         $run.Error | Should -BeNullOrEmpty
         $run.Objects.Count | Should -Be 0
         $run.Files.Count | Should -Be 1
@@ -504,7 +542,7 @@ function Invoke-Pester {
     }
 
     It 'treats concrete report names as case-insensitive, unique selections' {
-        $run = Invoke-RunnerCase -Parameters @{ ReportFormat = @('Html', 'HTML', 'Markdown') }
+        $run = Invoke-ReportCase -Parameters @{ ReportFormat = @('Html', 'HTML', 'Markdown') }
         $run.Error | Should -BeNullOrEmpty
         $run.Files.Count | Should -Be 3
     }
@@ -548,7 +586,7 @@ function Invoke-Pester {
     Pester\Invoke-Pester -Configuration `$Configuration
 }
 "@
-        $run = Invoke-RunnerCase -Parameters @{ ReportFormat = @('All'); Passthru = $true } -Setup $setup
+        $run = Invoke-ReportCase -Parameters @{ ReportFormat = @('All'); Passthru = $true } -Setup $setup
         $run.Error | Should -BeNullOrEmpty
         $result = $run.Objects[0]
         $html = Get-Content -LiteralPath ($run.Files | Where-Object Extension -eq '.html').FullName -Raw
@@ -595,7 +633,7 @@ function Invoke-Pester {
     Pester\Invoke-Pester -Configuration $Configuration
 }
 '@
-        $run = Invoke-RunnerCase -Parameters @{ ReportFormat = @('All'); Passthru = $true } -Setup $setup
+        $run = Invoke-ReportCase -Parameters @{ ReportFormat = @('All'); Passthru = $true } -Setup $setup
         $run.Error | Should -BeNullOrEmpty
         $result = $run.Objects[0]
         $result.FailedCount | Should -Be 3

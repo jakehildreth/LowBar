@@ -14,7 +14,7 @@ Describe 'Module structure standards' {
     }
 
     It 'skips generated contexts when the module has no public functions' {
-        $container = New-PesterContainer -Path (Join-Path (Split-Path $PSScriptRoot -Parent) 'Module.Structure.Tests.ps1') `
+        $container = New-PesterContainer -Path (Join-Path (Split-Path $PSScriptRoot -Parent) 'Private/Tests/Module.Structure.Tests.ps1') `
             -Data @{ ModuleRoot = $moduleRoot }
         $configuration = New-PesterConfiguration
         $configuration.Run.Container = $container

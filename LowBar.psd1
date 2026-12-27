@@ -11,7 +11,7 @@
         @{ ModuleName = 'Pester'; ModuleVersion = '5.2.0' }
         @{ ModuleName = 'PSScriptAnalyzer'; ModuleVersion = '1.25.0' }
     )
-    FunctionsToExport = @('New-LowBarConfig')
+    FunctionsToExport = @('Invoke-LowBar', 'New-LowBarConfig')
     CmdletsToExport = @()
     VariablesToExport = @()
     AliasesToExport = @()

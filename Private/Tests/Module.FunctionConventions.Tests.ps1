@@ -49,6 +49,7 @@ BeforeDiscovery {
     $approvedVerbs    = (Get-Verb).Verb
 
     $manifestFile = Get-ChildItem -Path $ModuleRoot -Filter '*.psd1' -File |
+        Where-Object { $_.Name -ne 'LowBarConfig.psd1' } |
         Select-Object -First 1
     if (-not $manifestFile) { throw "No .psd1 manifest found in '$ModuleRoot'." }
     $script:moduleName = $manifestFile.BaseName

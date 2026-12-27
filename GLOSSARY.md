@@ -1,4 +1,4 @@
-# Context — LowBar
+# Glossary — LowBar
 
 Domain vocabulary for LowBar, the community-standard hygiene suite for PowerShell modules.
 
@@ -25,5 +25,11 @@ The set of PSScriptAnalyzer rules that a module's local PSScriptAnalyzerSettings
 ### Root module cleanliness
 The rule that a module's root .psm1 should contain only dot-sourcing of Classes/, Private/, Public/ (in that order) and Export-ModuleMember. Any other logic in the root module is a smell.
 
+### Target module
+The PowerShell module inspected by LowBar. Its configuration, analyzer settings, tests, and default reports belong to the target module rather than LowBar itself.
+
+### LowBar installation root
+The installed LowBar module and its private runtime assets. It remains distinct from the target module.
+
 ### Opt-out
-Every contentious check supports per-function or per-file exemptions via config (StandardModuleTestConfig.psd1) or explicit parameters to Invoke-StandardModuleTests.ps1. Explicit parameters always override the config file.
+Every contentious check supports per-function or per-file exemptions via LowBarConfig.psd1 or explicit parameters to Invoke-LowBar. Explicit parameters always override the config file.

@@ -7,7 +7,7 @@ LowBar is a community-standard hygiene suite for PowerShell modules. It checks s
 ## Installation
 
 Requires PowerShell 5.1+, Pester 5.2.0+, and PSScriptAnalyzer 1.25.0+.
-The runner enforces these minimums with `#requires` before tests run.
+LowBar declares both module minimums as import-time dependencies in its manifest.
 PSScriptAnalyzer 1.25.0 supports PowerShell 5.1 and is the tested baseline.
 Check your chosen Pester version's own PowerShell requirements too.
 
@@ -16,10 +16,11 @@ Install-Module Pester -MinimumVersion 5.2.0 -Scope CurrentUser
 Install-Module PSScriptAnalyzer -MinimumVersion 1.25.0 -Scope CurrentUser
 ```
 
-Then clone this repo:
+Then clone this repo and import the module from its root:
 
 ```powershell
 git clone https://github.com/jakehildreth/LowBar.git
+Import-Module ./LowBar/LowBar.psd1
 ```
 
 ## Quick start
@@ -27,7 +28,7 @@ git clone https://github.com/jakehildreth/LowBar.git
 Run the full suite against your module:
 
 ```powershell
-.\Invoke-StandardModuleTests.ps1 -ModuleRoot 'C:\Code\MyModule'
+Invoke-LowBar -ModuleRoot 'C:\Code\MyModule'
 ```
 
 ## What it checks
@@ -42,7 +43,7 @@ Run the full suite against your module:
 | Formatting | UTF-8, no tabs, no trailing whitespace, EOF newline, no backticks, OTBS braces |
 | AdvancedFunction | $PSCmdlet error methods, no preference-variable assignment |
 
-Every contentious check supports opt-outs via StandardModuleTestConfig.psd1 or explicit parameters.
+Every contentious check supports opt-outs via LowBarConfig.psd1 or explicit parameters.
 
 ## What it doesn't check
 
@@ -53,7 +54,7 @@ Behavior. LowBar verifies that each public function has a test file with at leas
 Generate a config file to tune which checks apply:
 
 ```powershell
-.\New-StandardModuleTestConfig.ps1 -ModuleRoot 'C:\Code\MyModule'
+New-LowBarConfig -ModuleRoot 'C:\Code\MyModule'
 ```
 
 Presets: `Default` (all checks), `Lenient` (drops the contentious ones), `Strict` (reserved for future stricter rules).
@@ -64,7 +65,7 @@ means no upper limit. Desktop is required when the minimum is below 6.0. Core is
 required when the range has no maximum or its maximum is 6.0 or later.
 
 ```powershell
-.\Invoke-StandardModuleTests.ps1 -ModuleRoot 'C:\Code\MyModule' -MinimumPowerShellVersion '5.1' -MaximumPowerShellVersion '7.4'
+Invoke-LowBar -ModuleRoot 'C:\Code\MyModule' -MinimumPowerShellVersion '5.1' -MaximumPowerShellVersion '7.4'
 ```
 
 ## Reporting
@@ -72,8 +73,8 @@ required when the range has no maximum or its maximum is 6.0 or later.
 XML is always created. Human-readable reports are opt-in:
 
 ```powershell
-.\Invoke-StandardModuleTests.ps1 -ModuleRoot 'C:\Code\MyModule' -ReportFormat All
-.\Invoke-StandardModuleTests.ps1 -ModuleRoot 'C:\Code\MyModule' -ReportFormat Html,Markdown
+Invoke-LowBar -ModuleRoot 'C:\Code\MyModule' -ReportFormat All
+Invoke-LowBar -ModuleRoot 'C:\Code\MyModule' -ReportFormat Html,Markdown
 ```
 
 Choose any combination of `Html`, `Markdown`, and `Terminal`. Use `All` or
@@ -83,11 +84,11 @@ stays on either way. LowBar never opens a browser.
 Save a default selection in your module's config:
 
 ```powershell
-.\New-StandardModuleTestConfig.ps1 -ModuleRoot 'C:\Code\MyModule' -ReportFormat Html,Markdown
+New-LowBarConfig -ModuleRoot 'C:\Code\MyModule' -ReportFormat Html,Markdown
 ```
 
 Or edit `ReportFormat = @('Html', 'Markdown')` in
-[StandardModuleTestConfig.psd1](StandardModuleTestConfig.psd1).
+[LowBarConfig.psd1](LowBarConfig.psd1).
 Explicit parameters override config. `-ReportFormat None` overrides a configured
 opt-in. An empty config selection enables no human-readable reports.
 
