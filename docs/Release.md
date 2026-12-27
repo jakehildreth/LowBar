@@ -32,6 +32,8 @@ Building locally does not tag, release, or publish. Use a new scratch output dir
 
 The returned object identifies the staged module and both artifacts. To check existing artifacts again, run `Build/Test-LowBarReleaseArtifact.ps1` with the stage, Gallery package, and ZIP paths.
 
-## Published-channel UAT extension
+## Published-channel UAT
 
-The release job exposes a `version` output. Ticket [#34](https://github.com/jakehildreth/LowBar/issues/34) can add a dependent job with `needs: release`, read `${{ needs.release.outputs.version }}`, and run only after both publication steps succeed. Its reusable published-channel procedure belongs at `docs/PublishedChannelUAT.md` and should be linked from this section. That live Gallery/ZIP installation and offline-report procedure is intentionally not implemented by the artifact-build release process.
+After both publication steps succeed, run the [published-channel UAT procedure](PublishedChannelUAT.md) for the released version. Its reusable runner installs the actual Gallery and GitHub ZIP artifacts, exercises both public commands against a clean scratch target, verifies target-rooted reports, and captures the required offline review and pass/fail evidence outside the repository.
+
+The shortest meaningful smoke is the Gallery channel on Windows PowerShell 5.1. Release completion requires the full matrix: Gallery on Windows PowerShell 5.1 and GitHub ZIP on one PowerShell 7 host. The artifact-build workflow does not claim this live UAT; retain a passing `evidence.json` for both channels.
