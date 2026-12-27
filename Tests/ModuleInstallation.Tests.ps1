@@ -160,7 +160,9 @@ Describe 'Get-Target' {
     }
 
     It 'declares the supported runtime, editions, exports, and open dependency minimums' {
-        $manifest = Import-PowerShellDataFile -LiteralPath (Join-Path $repositoryRoot 'LowBar.psd1')
+        $installRoot = Join-Path $caseRoot 'Modules'
+        $null = Install-LowBar -InstallRoot $installRoot
+        $manifest = Import-PowerShellDataFile -LiteralPath (Join-Path $installRoot 'LowBar/LowBar.psd1')
 
         $manifest.RootModule | Should -Be 'LowBar.psm1'
         $manifest.PowerShellVersion | Should -Be '5.1'
@@ -344,6 +346,27 @@ Describe 'Get-Target' {
         $run.Objects[0].FailedCount | Should -Be 0 -Because $run.Console
     }
 
+    It 'honors an explicit analyzer SettingsPath outside the target root' {
+        Add-Content -LiteralPath (Join-Path $moduleRoot 'Public/Get-Target.ps1') -Value "Write-Host 'Target output'"
+        $settingsPath = Join-Path $caseRoot 'SharedAnalyzerSettings.psd1'
+        Set-Content -LiteralPath $settingsPath -Value @'
+@{
+    ExcludeRules = @('PSAvoidUsingWriteHost')
+}
+'@
+
+        $run = Invoke-InstalledCommand -CommandName Invoke-LowBar -Parameters @{
+            ModuleRoot = $moduleRoot
+            SettingsPath = $settingsPath
+            Tag = @('ScriptAnalyzer')
+            Passthru = $true
+        }
+
+        $run.Error | Should -BeNullOrEmpty
+        $run.Objects[0].FailedContainersCount | Should -Be 0 -Because $run.Console
+        $run.Objects[0].FailedCount | Should -Be 0 -Because $run.Console
+    }
+
     It 'preserves the <Preset> preset' -ForEach @(
         @{ Preset = 'Lenient'; OutputType = $true; OTBS = $false; ErrorHandling = $false; PreferenceVar = $true; TestCoverage = $true }
         @{ Preset = 'Strict'; OutputType = $true; OTBS = $true; ErrorHandling = $true; PreferenceVar = $true; TestCoverage = $true }
@@ -436,6 +459,9 @@ Describe 'Get-Target' {
         $run.Error | Should -BeNullOrEmpty
         Test-Path -LiteralPath (Join-Path $repositoryRoot 'Invoke-StandardModuleTests.ps1') | Should -BeFalse
         Test-Path -LiteralPath (Join-Path $repositoryRoot 'New-StandardModuleTestConfig.ps1') | Should -BeFalse
+        $installedModuleRoot = Join-Path $caseRoot 'Modules/LowBar'
+        Test-Path -LiteralPath (Join-Path $installedModuleRoot 'Invoke-StandardModuleTests.ps1') | Should -BeFalse
+        Test-Path -LiteralPath (Join-Path $installedModuleRoot 'New-StandardModuleTestConfig.ps1') | Should -BeFalse
         $run.Commands | Should -Not -Contain 'Invoke-StandardModuleTests'
         $run.Commands | Should -Not -Contain 'New-StandardModuleTestConfig'
         $run.Commands | Should -Be @('Invoke-LowBar', 'New-LowBarConfig')
