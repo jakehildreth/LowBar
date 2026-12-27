@@ -18,6 +18,8 @@ BeforeAll {
             Expand-ReleaseArchive -Path $package -DestinationPath $extracted
         .OUTPUTS
             None
+        .NOTES
+            The destination must not already exist.
         #>
         param(
             [string]$Path,
@@ -42,6 +44,8 @@ BeforeAll {
             Get-RelativeModulePath -Root $stage -Path $file.FullName
         .OUTPUTS
             System.String
+        .NOTES
+            Returned paths always use forward slashes.
         #>
         param(
             [string]$Root,
@@ -92,41 +96,20 @@ Describe 'CalVer release artifacts' {
             'Public/Invoke-LowBar.ps1'
             'Public/New-LowBarConfig.ps1'
         ) | Sort-Object
-        $stageHashes = @{}
-        foreach ($file in Get-ChildItem -LiteralPath $release.StagedModulePath -Recurse -File) {
-            $relativePath = Get-RelativeModulePath -Root $release.StagedModulePath -Path $file.FullName
-            $stageHashes[$relativePath] = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash
-        }
-        @($stageHashes.Keys | Sort-Object) | Should -Be $expectedPaths
+        $stagePaths = @(Get-ChildItem -LiteralPath $release.StagedModulePath -Recurse -File |
+            ForEach-Object { Get-RelativeModulePath -Root $release.StagedModulePath -Path $_.FullName } |
+            Sort-Object)
+        $stagePaths | Should -Be $expectedPaths
 
         $galleryRoot = Join-Path $TestDrive 'GalleryExtracted'
         $zipRoot = Join-Path $TestDrive 'ZipExtracted'
         Expand-ReleaseArchive -Path $release.GalleryPackagePath -DestinationPath $galleryRoot
         Expand-ReleaseArchive -Path $release.ZipPath -DestinationPath $zipRoot
 
-        $galleryHashes = @{}
-        foreach ($file in Get-ChildItem -LiteralPath $galleryRoot -Recurse -File) {
-            $relativePath = Get-RelativeModulePath -Root $galleryRoot -Path $file.FullName
-            if ($relativePath -eq '[Content_Types].xml' -or $relativePath -eq 'LowBar.nuspec' -or
-                $relativePath -like '_rels/*' -or $relativePath -like 'package/*') {
-                continue
-            }
-            $galleryHashes[$relativePath] = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash
-        }
-        @($galleryHashes.Keys | Sort-Object) | Should -Be $expectedPaths
-
-        $zipModuleRoot = Join-Path $zipRoot 'LowBar'
-        $zipHashes = @{}
-        foreach ($file in Get-ChildItem -LiteralPath $zipModuleRoot -Recurse -File) {
-            $relativePath = Get-RelativeModulePath -Root $zipModuleRoot -Path $file.FullName
-            $zipHashes[$relativePath] = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash
-        }
-        @($zipHashes.Keys | Sort-Object) | Should -Be $expectedPaths
-
-        foreach ($relativePath in $expectedPaths) {
-            $galleryHashes[$relativePath] | Should -Be $stageHashes[$relativePath] -Because "Gallery must preserve $relativePath"
-            $zipHashes[$relativePath] | Should -Be $stageHashes[$relativePath] -Because "ZIP must preserve $relativePath"
-        }
+        {
+            & $verifyScript -StagedModulePath $release.StagedModulePath `
+                -GalleryPackagePath $release.GalleryPackagePath -ZipPath $release.ZipPath
+        } | Should -Not -Throw
 
         [xml]$nuspec = Get-Content -LiteralPath (Join-Path $galleryRoot 'LowBar.nuspec') -Raw
         $nuspec.package.metadata.version | Should -Be $version

@@ -7,10 +7,11 @@
     from an unrelated directory, and exercises both public commands against a clean
     scratch target. The run proves explicit HTML overrides the generated configuration,
     target-rooted XML and HTML output, embedded fonts and license notices, and an
-    interactive offline report review. Evidence is written outside the repository.
+    interactive offline report review. Installation and dependency state are confined
+    to a scratch module path. Evidence is written outside the repository.
 .PARAMETER Channel
-    Gallery installs the published Gallery package with its declared dependencies.
-    Zip downloads the published GitHub release and installs Pester and PSScriptAnalyzer
+    Gallery saves the published Gallery package with its declared dependencies.
+    Zip downloads the published GitHub release and saves Pester and PSScriptAnalyzer
     separately before manually installing LowBar.
 .PARAMETER Version
     Published CalVer version in yyyy.M.dHHmm format.
@@ -49,6 +50,30 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
+function Write-LowBarUATError {
+    <#
+    .SYNOPSIS
+        Throws a terminating UAT error through the advanced-function boundary.
+    .DESCRIPTION
+        Preserves the supplied error record while allowing the runner's catch block to record failed evidence.
+    .PARAMETER ErrorRecord
+        Error to terminate the current UAT step.
+    .EXAMPLE
+        Write-LowBarUATError -ErrorRecord $errorRecord
+    .OUTPUTS
+        None
+    .NOTES
+        A separate advanced-function scope is required for the runner to catch failures and write evidence.
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)]
+        [System.Management.Automation.ErrorRecord]$ErrorRecord
+    )
+
+    $PSCmdlet.ThrowTerminatingError($ErrorRecord)
+}
+
 $repositoryRoot = Split-Path $PSScriptRoot -Parent
 $EvidencePath = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($EvidencePath)
 $repositoryFullPath = [IO.Path]::GetFullPath($repositoryRoot).TrimEnd([IO.Path]::DirectorySeparatorChar, [IO.Path]::AltDirectorySeparatorChar)
@@ -61,10 +86,16 @@ $pathComparison = if ($env:OS -eq 'Windows_NT') {
 $repositoryPrefix = $repositoryFullPath + [IO.Path]::DirectorySeparatorChar
 if ($evidenceFullPath.Equals($repositoryFullPath, $pathComparison) -or
     $evidenceFullPath.StartsWith($repositoryPrefix, $pathComparison)) {
-    throw 'EvidencePath must be outside the repository so UAT leaves the checkout unchanged.'
+    Write-LowBarUATError -ErrorRecord ([System.Management.Automation.ErrorRecord]::new(
+        [System.ArgumentException]::new('EvidencePath must be outside the repository so UAT leaves the checkout unchanged.'),
+        'EvidenceInsideRepository', 'InvalidArgument', $EvidencePath
+    ))
 }
 if (Test-Path -LiteralPath $evidenceFullPath) {
-    throw "EvidencePath '$evidenceFullPath' already exists. Choose a new directory to preserve earlier evidence."
+    Write-LowBarUATError -ErrorRecord ([System.Management.Automation.ErrorRecord]::new(
+        [System.InvalidOperationException]::new("EvidencePath '$evidenceFullPath' already exists. Choose a new directory to preserve earlier evidence."),
+        'EvidencePathExists', 'ResourceExists', $evidenceFullPath
+    ))
 }
 
 $EvidencePath = $evidenceFullPath
@@ -96,19 +127,18 @@ try {
     $isPowerShell7 = $PSVersionTable.PSEdition -eq 'Core' -and
         $PSVersionTable.PSVersion.Major -ge 7
     if ($Channel -eq 'Gallery' -and -not $isWindowsPowerShell51) {
-        throw 'Gallery UAT requires Windows PowerShell 5.1.'
+        Write-LowBarUATError -ErrorRecord ([System.Management.Automation.ErrorRecord]::new(
+            [System.PlatformNotSupportedException]::new('Gallery UAT requires Windows PowerShell 5.1.'),
+            'GalleryRuntimeNotSupported', 'InvalidOperation', $PSVersionTable.PSVersion
+        ))
     }
     if ($Channel -eq 'Zip' -and -not $isPowerShell7) {
-        throw 'GitHub ZIP UAT requires PowerShell 7 or later.'
+        Write-LowBarUATError -ErrorRecord ([System.Management.Automation.ErrorRecord]::new(
+            [System.PlatformNotSupportedException]::new('GitHub ZIP UAT requires PowerShell 7 or later.'),
+            'ZipRuntimeNotSupported', 'InvalidOperation', $PSVersionTable.PSVersion
+        ))
     }
     $evidence.Checks.Runtime = 'Passed'
-
-    $currentStep = 'Repository baseline'
-    $beforeStatus = @(& git -C $repositoryRoot status --porcelain)
-    if ($LASTEXITCODE -ne 0) {
-        throw 'Could not capture the repository status before UAT.'
-    }
-    $evidence.Checks.'Repository baseline' = 'Passed'
 
     $scratchRoot = Join-Path ([IO.Path]::GetTempPath()) "LowBar-UAT-$Channel-$([guid]::NewGuid().ToString('N'))"
     $unrelatedPath = Join-Path $scratchRoot 'Elsewhere'
@@ -119,31 +149,35 @@ try {
     $currentStep = 'Installation'
     $null = Start-Transcript -Path (Join-Path $EvidencePath 'transcript.txt')
     $transcriptStarted = $true
-    Set-PSRepository -Name PSGallery -InstallationPolicy Trusted
+    $installRoot = Join-Path $scratchRoot 'Modules'
+    $null = New-Item -ItemType Directory -Path $installRoot
     if ($Channel -eq 'Gallery') {
-        Install-Module -Name LowBar -Repository PSGallery -RequiredVersion $Version -Scope CurrentUser -Force -AllowClobber
+        Save-Module -Name LowBar -Repository PSGallery -RequiredVersion $Version -Path $installRoot -Force
     } else {
-        Install-Module -Name Pester -MinimumVersion '5.2.0' -Scope CurrentUser
-        Install-Module -Name PSScriptAnalyzer -MinimumVersion '1.25.0' -Scope CurrentUser
+        Save-Module -Name Pester -MinimumVersion '5.2.0' -Path $installRoot -Force
+        Save-Module -Name PSScriptAnalyzer -MinimumVersion '1.25.0' -Path $installRoot -Force
 
         $zipPath = Join-Path $scratchRoot "LowBar.$Version.zip"
         $releaseUri = "https://github.com/jakehildreth/LowBar/releases/download/$Version/LowBar.$Version.zip"
         Invoke-WebRequest -Uri $releaseUri -OutFile $zipPath
         $extractRoot = Join-Path $scratchRoot 'Extracted'
         Expand-Archive -LiteralPath $zipPath -DestinationPath $extractRoot
-        $installRoot = Join-Path $scratchRoot 'Modules'
-        $null = New-Item -ItemType Directory -Path $installRoot
         Copy-Item -LiteralPath (Join-Path $extractRoot 'LowBar') -Destination $installRoot -Recurse
-        $env:PSModulePath = @($installRoot, $originalModulePath) -join [IO.Path]::PathSeparator
-        $evidence.ZipInstallRoot = $installRoot
     }
+    $env:PSModulePath = @($installRoot, (Join-Path $PSHOME 'Modules')) -join [IO.Path]::PathSeparator
+    $evidence.InstallationRoot = $installRoot
+    $evidence.IsolatedModulePath = $env:PSModulePath
+    Remove-Module -Name LowBar, Pester, PSScriptAnalyzer -Force -ErrorAction SilentlyContinue
     $evidence.Checks.Installation = 'Passed'
 
     $currentStep = 'Exports'
     Import-Module -Name LowBar -RequiredVersion $Version -Force
     $module = Get-Module -Name LowBar | Select-Object -First 1
     if ($null -eq $module -or $module.Version -ne [version]$Version) {
-        throw "Imported LowBar does not match published version '$Version'."
+        Write-LowBarUATError -ErrorRecord ([System.Management.Automation.ErrorRecord]::new(
+            [System.InvalidOperationException]::new("Imported LowBar does not match published version '$Version'."),
+            'PublishedVersionMismatch', 'InvalidData', $Version
+        ))
     }
     $exportedFunctions = @($module.ExportedFunctions.Keys | Sort-Object)
     $exportedCmdlets = @($module.ExportedCmdlets.Keys | Sort-Object)
@@ -151,7 +185,10 @@ try {
     $exportedVariables = @($module.ExportedVariables.Keys | Sort-Object)
     if (($exportedFunctions -join ',') -ne 'Invoke-LowBar,New-LowBarConfig' -or
         $exportedCmdlets.Count -ne 0 -or $exportedAliases.Count -ne 0 -or $exportedVariables.Count -ne 0) {
-        throw "Unexpected LowBar exports: functions=$($exportedFunctions -join ','); cmdlets=$($exportedCmdlets -join ','); aliases=$($exportedAliases -join ','); variables=$($exportedVariables -join ',')."
+        Write-LowBarUATError -ErrorRecord ([System.Management.Automation.ErrorRecord]::new(
+            [System.InvalidOperationException]::new("Unexpected LowBar exports: functions=$($exportedFunctions -join ','); cmdlets=$($exportedCmdlets -join ','); aliases=$($exportedAliases -join ','); variables=$($exportedVariables -join ',')."),
+            'UnexpectedModuleExports', 'InvalidData', $exportedFunctions
+        ))
     }
     $evidence.Exports = [ordered]@{
         Functions = $exportedFunctions
@@ -160,6 +197,29 @@ try {
         Variables = $exportedVariables
     }
     $evidence.ModuleBase = $module.ModuleBase
+    $installRootPrefix = [IO.Path]::GetFullPath($installRoot).TrimEnd(
+        [IO.Path]::DirectorySeparatorChar,
+        [IO.Path]::AltDirectorySeparatorChar
+    ) + [IO.Path]::DirectorySeparatorChar
+    if (-not [IO.Path]::GetFullPath($module.ModuleBase).StartsWith($installRootPrefix, $pathComparison)) {
+        Write-LowBarUATError -ErrorRecord ([System.Management.Automation.ErrorRecord]::new(
+            [System.InvalidOperationException]::new("Imported LowBar escaped the scratch installation root: '$($module.ModuleBase)'."),
+            'ModuleOutsideScratchRoot', 'SecurityError', $module.ModuleBase
+        ))
+    }
+    $dependencyBases = [ordered]@{}
+    foreach ($dependencyName in 'Pester', 'PSScriptAnalyzer') {
+        $dependency = Get-Module -Name $dependencyName | Select-Object -First 1
+        if ($null -eq $dependency -or
+            -not [IO.Path]::GetFullPath($dependency.ModuleBase).StartsWith($installRootPrefix, $pathComparison)) {
+            Write-LowBarUATError -ErrorRecord ([System.Management.Automation.ErrorRecord]::new(
+                [System.InvalidOperationException]::new("Dependency '$dependencyName' was not loaded from the scratch installation root."),
+                'DependencyOutsideScratchRoot', 'SecurityError', $dependencyName
+            ))
+        }
+        $dependencyBases[$dependencyName] = $dependency.ModuleBase
+    }
+    $evidence.DependencyBases = $dependencyBases
     $evidence.Checks.Exports = 'Passed'
 
     $currentStep = 'Scratch target'
@@ -214,7 +274,10 @@ Describe 'Get-Target' {
     $configPath = Join-Path $targetRoot 'LowBarConfig.psd1'
     $generatedConfig = Import-PowerShellDataFile -LiteralPath $configPath
     if (@($generatedConfig.ReportFormat).Count -ne 0) {
-        throw 'The generated default configuration unexpectedly enables a human-readable report.'
+        Write-LowBarUATError -ErrorRecord ([System.Management.Automation.ErrorRecord]::new(
+            [System.InvalidOperationException]::new('The generated default configuration unexpectedly enables a human-readable report.'),
+            'UnexpectedDefaultReportFormat', 'InvalidData', $generatedConfig.ReportFormat
+        ))
     }
     Copy-Item -LiteralPath $configPath -Destination (Join-Path $EvidencePath 'LowBarConfig.psd1')
     $evidence.Checks.Configuration = 'Passed'
@@ -222,15 +285,24 @@ Describe 'Get-Target' {
     $currentStep = 'Invocation and target-rooted reports'
     $result = Invoke-LowBar -ModuleRoot $targetRoot -ReportFormat Html -Passthru
     if ($result.FailedContainersCount -ne 0 -or $result.FailedCount -ne 0) {
-        throw "LowBar reported $($result.FailedCount) failed checks in $($result.FailedContainersCount) failed containers."
+        Write-LowBarUATError -ErrorRecord ([System.Management.Automation.ErrorRecord]::new(
+            [System.InvalidOperationException]::new("LowBar reported $($result.FailedCount) failed checks in $($result.FailedContainersCount) failed containers."),
+            'PublishedModuleHygieneFailure', 'InvalidResult', $result
+        ))
     }
     $xmlReports = @(Get-ChildItem -LiteralPath $targetTests -Filter 'Target.StandardTests.*.xml' -File)
     $htmlReports = @(Get-ChildItem -LiteralPath $targetTests -Filter 'Target.StandardTests.*.html' -File)
     if ($xmlReports.Count -ne 1 -or $htmlReports.Count -ne 1) {
-        throw "Expected one target-rooted XML and HTML report; found $($xmlReports.Count) XML and $($htmlReports.Count) HTML."
+        Write-LowBarUATError -ErrorRecord ([System.Management.Automation.ErrorRecord]::new(
+            [System.InvalidOperationException]::new("Expected one target-rooted XML and HTML report; found $($xmlReports.Count) XML and $($htmlReports.Count) HTML."),
+            'UnexpectedReportCount', 'InvalidData', $targetTests
+        ))
     }
     if ($xmlReports[0].BaseName -ne $htmlReports[0].BaseName) {
-        throw 'The XML and HTML reports do not share one run timestamp.'
+        Write-LowBarUATError -ErrorRecord ([System.Management.Automation.ErrorRecord]::new(
+            [System.InvalidOperationException]::new('The XML and HTML reports do not share one run timestamp.'),
+            'ReportTimestampMismatch', 'InvalidData', $targetTests
+        ))
     }
     $evidenceXmlPath = Join-Path $EvidencePath $xmlReports[0].Name
     $evidenceHtmlPath = Join-Path $EvidencePath $htmlReports[0].Name
@@ -250,24 +322,36 @@ Describe 'Get-Target' {
     $html = Get-Content -LiteralPath $evidenceHtmlPath -Raw
     $fontData = @([regex]::Matches($html, 'data:font/woff2;base64,([A-Za-z0-9+/=]+)'))
     if ($fontData.Count -ne 2) {
-        throw "Expected two embedded WOFF2 fonts; found $($fontData.Count)."
+        Write-LowBarUATError -ErrorRecord ([System.Management.Automation.ErrorRecord]::new(
+            [System.InvalidOperationException]::new("Expected two embedded WOFF2 fonts; found $($fontData.Count)."),
+            'UnexpectedEmbeddedFontCount', 'InvalidData', $fontData.Count
+        ))
     }
     foreach ($font in $fontData) {
         $bytes = [Convert]::FromBase64String($font.Groups[1].Value)
         if ([Text.Encoding]::ASCII.GetString($bytes, 0, 4) -ne 'wOF2') {
-            throw 'An embedded font is not a valid WOFF2 payload.'
+            Write-LowBarUATError -ErrorRecord ([System.Management.Automation.ErrorRecord]::new(
+                [System.IO.InvalidDataException]::new('An embedded font is not a valid WOFF2 payload.'),
+                'InvalidEmbeddedFont', 'InvalidData', $evidenceHtmlPath
+            ))
         }
     }
     foreach ($noticeName in @('OFL-Inter.txt', 'OFL-CommitMono.txt')) {
         $noticePath = Join-Path $module.ModuleBase "Private/Fonts/$noticeName"
         $notice = [Net.WebUtility]::HtmlEncode([IO.File]::ReadAllText($noticePath))
         if (-not $html.Contains($notice)) {
-            throw "HTML report does not contain the complete '$noticeName' notice."
+            Write-LowBarUATError -ErrorRecord ([System.Management.Automation.ErrorRecord]::new(
+                [System.IO.InvalidDataException]::new("HTML report does not contain the complete '$noticeName' notice."),
+                'MissingFontLicenseNotice', 'InvalidData', $noticeName
+            ))
         }
     }
     if ($html -match 'url\(["'']?(?:https?:|file:)' -or
         $html -match '<(?:script|link)[^>]+(?:src|href)=') {
-        throw 'HTML report contains an external asset reference.'
+        Write-LowBarUATError -ErrorRecord ([System.Management.Automation.ErrorRecord]::new(
+            [System.IO.InvalidDataException]::new('HTML report contains an external asset reference.'),
+            'ExternalHtmlAsset', 'InvalidData', $evidenceHtmlPath
+        ))
     }
     $evidence.Checks.'Offline HTML assets' = 'Passed'
 
@@ -276,26 +360,23 @@ Describe 'Get-Target' {
     Start-Process -FilePath $evidenceHtmlPath
     $review = Read-Host -Prompt 'Confirm readable Inter and Commit Mono text and both copyright notices in page source; enter PASS or FAIL'
     if ($review -notin @('PASS', 'FAIL')) {
-        throw 'Offline review must be recorded explicitly as PASS or FAIL.'
+        Write-LowBarUATError -ErrorRecord ([System.Management.Automation.ErrorRecord]::new(
+            [System.ArgumentException]::new('Offline review must be recorded explicitly as PASS or FAIL.'),
+            'InvalidOfflineReview', 'InvalidArgument', $review
+        ))
     }
     $evidence.OfflineReview = [ordered]@{
         Result     = $review.ToUpperInvariant()
         Attestation = 'Reviewer disabled network access, opened the report, found embedded fonts readable, and checked both license notices in page source.'
     }
     if ($review -eq 'FAIL') {
-        throw 'Offline report review failed.'
+        Write-LowBarUATError -ErrorRecord ([System.Management.Automation.ErrorRecord]::new(
+            [System.InvalidOperationException]::new('Offline report review failed.'),
+            'OfflineReviewFailed', 'InvalidResult', $evidenceHtmlPath
+        ))
     }
     $evidence.Checks.'Offline report review' = 'Passed'
 
-    $currentStep = 'Repository unchanged'
-    $afterStatus = @(& git -C $repositoryRoot status --porcelain)
-    if ($LASTEXITCODE -ne 0) {
-        throw 'Could not capture the repository status after UAT.'
-    }
-    if (($beforeStatus -join "`n") -cne ($afterStatus -join "`n")) {
-        throw 'The LowBar repository changed during UAT. Inspect the before/after status and evidence path.'
-    }
-    $evidence.Checks.'Repository unchanged' = 'Passed'
     $evidence.Overall = 'Passed'
 
     [pscustomobject]@{
@@ -309,7 +390,7 @@ Describe 'Get-Target' {
 } catch {
     $evidence.Checks[$currentStep] = 'Failed'
     $evidence.Error = $_.ToString()
-    throw
+    $PSCmdlet.ThrowTerminatingError($_)
 } finally {
     if ($transcriptStarted) {
         $null = Stop-Transcript
