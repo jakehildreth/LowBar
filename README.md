@@ -11,16 +11,40 @@ LowBar declares both module minimums as import-time dependencies in its manifest
 PSScriptAnalyzer 1.25.0 supports PowerShell 5.1 and is the tested baseline.
 Check your chosen Pester version's own PowerShell requirements too.
 
+### PowerShell Gallery
+
+```powershell
+Install-Module LowBar -Scope CurrentUser
+Import-Module LowBar
+```
+
+`Install-Module` reads LowBar's dependency declarations and acquires missing Pester and PSScriptAnalyzer dependencies from PowerShell Gallery. If your repository policy requires separate dependency installation, use:
+
+```powershell
+Install-Module Pester -MinimumVersion 5.2.0 -Scope CurrentUser
+Install-Module PSScriptAnalyzer -MinimumVersion 1.25.0 -Scope CurrentUser
+Install-Module LowBar -Scope CurrentUser
+```
+
+### GitHub release ZIP
+
+Download `LowBar.<version>.zip` from the matching [GitHub release](https://github.com/jakehildreth/LowBar/releases). A manually copied ZIP cannot acquire dependencies, so install both required modules separately before importing LowBar:
+
 ```powershell
 Install-Module Pester -MinimumVersion 5.2.0 -Scope CurrentUser
 Install-Module PSScriptAnalyzer -MinimumVersion 1.25.0 -Scope CurrentUser
 ```
 
-Then clone this repo and import the module from its root:
+Extract the ZIP and copy its complete top-level `LowBar` directory into a directory on `$Env:PSModulePath`. Common current-user locations are:
+
+- Windows PowerShell 5.1: `$HOME\Documents\WindowsPowerShell\Modules`
+- PowerShell 7 on Windows: `$HOME\Documents\PowerShell\Modules`
+- PowerShell 7 on macOS and Linux: `$HOME/.local/share/powershell/Modules`
+
+Then import by name from any working directory:
 
 ```powershell
-git clone https://github.com/jakehildreth/LowBar.git
-Import-Module ./LowBar/LowBar.psd1
+Import-Module LowBar
 ```
 
 ## Quick start
@@ -107,6 +131,10 @@ a concurrent run. LowBar does not clean up old reports.
 
 Reports use the results of the current Pester run. Rerun the suite after changing
 your module or LowBar. Earlier reports do not update.
+
+## Releases
+
+Maintainers build and publish both channels through the [CalVer release process](docs/Release.md). Release tooling is maintainer-only and is not exported by the LowBar module.
 
 ## License
 
