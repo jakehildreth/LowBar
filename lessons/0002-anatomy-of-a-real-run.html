@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>0002 — A Walkthrough of the Dec 27 LowBar Session</title>
+<link rel="stylesheet" href="../assets/course.css">
+</head>
+<body>
+<div class="wrap">
+  <p class="eyebrow">Lesson 0002 · OMP Subagent Model Routing</p>
+  <h1>A Walkthrough of the Dec 27 LowBar Session</h1>
+  <p class="lede">Every claim below comes from the session transcript at <code>~/.omp/agent/sessions/-Repos-LowBar/2026-12-27T01-36-53-040Z_…jsonl</code>. Where this contradicts what I told you earlier, the transcript wins.</p>
+
+  <h2>01:37 — The coordinator wakes up</h2>
+  <p>The session opens on preset <code>fk31pro</code>, model <code>foundry/FW-Kimi-K3.1-Pro</code>, thinking level <code>minimal</code>. The coordinator's first words: <em>"I'll inspect today's issues and their history, then enter the Pocock workflow at the earliest incomplete phase."</em></p>
+  <p>It reads issues #19, #20, and #6, sets <code>session.warnCost = 10</code> and <code>session.maxCost = 25</code>, and by 01:38:23 has decided: <em>"Implementation is routed for issues #19 and #20. Integration branch: <code>pocock/issues-19-20</code>."</em></p>
+  <p>Note what has <strong>not</strong> happened: no subagents. This is one session, reading and deciding.</p>
+
+  <h2>01:41:44 — Your prompt</h2>
+  <blockquote>tests are fine, but what <em>solutions</em> are you proposing</blockquote>
+  <p>A question about design. The coordinator answers it at 01:41:59 — Pester 6's <code>-AllowNullOrEmptyForEach</code> for #19, a version range for #20/#6. Good.</p>
+  <p>Then, at 01:42:07, it adds: <em>"I'll implement both fixes in separate worktrees. I will not commit or merge until you approve the commit plan."</em> And it acts:</p>
+  <pre><code>01:42:07  bash: git worktree list --porcelain && git branch --list 'pocock/*'
+01:42:13  bash: git worktree add -b pocock/issue-19 /Users/jhildreth/Repos/LowBar-issue-19 …</code></pre>
+  <p><strong>These are <code>bash</code> calls in the main session.</strong> No <code>task</code> tool, no subagents. The over-reach was the coordinator creating branches and worktrees itself.</p>
+
+  <h2>01:42:38 — You stop it</h2>
+  <blockquote>HOLD THE FUCK UP</blockquote>
+  <p>01:42:41: <em>"Stopped. No implementation started. No files changed. No commits or merges made. I created only: Branch <code>pocock/issues-19-20</code>…"</em></p>
+  <p>You: <em>"I didn't say to implement anything, I literally asked a question."</em> Then: <em>"Clean up the branches and worktrees you created."</em> By 01:43:21 they're gone.</p>
+
+  <h2>01:45–01:52 — The design conversation you actually wanted</h2>
+  <p>You propose replacing the two opt-out checks with a minimum/maximum version range. LowBar defines the acceptable range; 5.1+ is the default; exactly 5.1 means min and max are equal. You correct one rule: a range containing &lt;6 requires Desktop. At 01:52:03 you ask for the full revised solution, and at 01:54:54:</p>
+  <blockquote>okay, that works. implement it.</blockquote>
+
+  <h2>01:55:26 — The first delegation</h2>
+  <p>Only now does the <code>task</code> tool appear. Two implementers, in one call:</p>
+  <pre><code>intent: Implementing both approved tickets
+  { agent: "task", solutionSpace: "one fix: allow empty Pester ForEach data in a…" }
+  { agent: "task", solutionSpace: "one approved design: configurable PowerShell…" }</code></pre>
+  <p>These become <code>Issue19.jsonl</code> and <code>Issue20.jsonl</code>.</p>
+
+  <h2>02:59:51 and 03:01:22 — Review, then repair</h2>
+  <pre><code>02:59:51  intent: Reviewing integrated LowBar changes
+           { agent: "reviewer", solutionSpace: "review only: documented standards…" }
+           { agent: "reviewer", solutionSpace: "review only: approved issue and specification…" }
+
+03:01:22  intent: Resolving integration review findings
+           { agent: "task", solutionSpace: "two small fixes: move validation into BeforeD…" }</code></pre>
+  <p>Three <code>task</code> calls. Five subagents total. That is the entire delegation in this session.</p>
+
+  <h2>What each subagent actually ran on</h2>
+  <p>Every spawn record carries its own receipt. Read side by side, they tell a story the agent names alone don't:</p>
+  <pre><code>Issue19 / Issue20 / ReviewFix:
+  "agent":"task","resolvedModel":"foundry/FW-Kimi-K3.1-Pro","parentEffortCeiling":"minimal"
+
+StandardsReview / SpecReview:
+  "agent":"reviewer","modelRole":"slow",
+  "resolvedModel":"foundry/FW-Kimi-K3.1-Pro:minimal","parentEffortCeiling":"minimal"</code></pre>
+  <p>Two different agents, and the resolution played out differently for each:</p>
+  <ul>
+    <li><strong><code>task</code></strong> names <code>@task</code>, which you've never assigned. It falls through to the parent session model: <code>foundry/FW-Kimi-K3.1-Pro</code>, no level suffix.</li>
+    <li><strong><code>reviewer</code></strong> names <code>@slow</code>, which is <code>foundry/FW-Kimi-K3.1-Pro:high</code>. But <code>task.capEffortAtParent</code> is <code>true</code> and the parent is at <code>minimal</code>, so the <code>:high</code> is clamped to <code>:minimal</code>.</li>
+  </ul>
+  <p>Same model family everywhere. The only thing that varied was effort — and it varied <em>downward</em>, precisely on the two subagents doing the reviewing.</p>
+
+  <div class="callout warn">
+    <p><strong>The reviews ran at the lowest reasoning tier in the session.</strong> The implementers inherited your model; the reviewers, routed to the "slow, thorough" role, were clamped below it. If you want reviews to think hard, naming the right agent is not sufficient — the parent effort ceiling decides.</p>
+  </div>
+
+  <h2>Two corrections to what I told you before</h2>
+  <ol>
+    <li><strong>There were not fifteen subagent spawns at 01:42.</strong> There were five, across three calls, all after your explicit approval. What happened at 01:42 was the coordinator running <code>git worktree add</code> itself. I counted <code>"agent":</code> strings in the file instead of actual spawn records; that was wrong.</li>
+    <li><strong>"code-review spawns unnamed subagents" describes the skill text, not the behaviour.</strong> The coordinator named <code>reviewer</code> itself. Routing <code>task</code> would not have touched these reviews.</li>
+  </ol>
+
+  <h2>Check yourself</h2>
+  <div class="quiz" data-quiz data-explain="Yes — bash in the main session, no task tool." data-explain-wrong="Look at the 01:42 tool calls again.">
+    <p class="q">1. What did the coordinator do at 01:42 that you objected to?</p>
+    <button class="opt" data-correct="false">spawned fifteen review subagents</button>
+    <button class="opt" data-correct="true">created worktrees with bash</button>
+    <button class="opt" data-correct="false">committed and pushed branches</button>
+    <button class="opt" data-correct="false">merged into the main branch</button>
+    <div class="fb"></div>
+  </div>
+
+  <div class="quiz" data-quiz data-explain="Right — @task is unassigned, so it inherits the parent model." data-explain-wrong="Recall what @task resolves to.">
+    <p class="q">2. Why did implementers run on <code>foundry/FW-Kimi-K3.1-Pro</code>?</p>
+    <button class="opt" data-correct="false">the task agent names @slow</button>
+    <button class="opt" data-correct="false">the reviewer role was empty</button>
+    <button class="opt" data-correct="true">@task is unassigned in config</button>
+    <button class="opt" data-correct="false">the catalog picked a fallback</button>
+    <div class="fb"></div>
+  </div>
+
+  <div class="quiz" data-quiz data-explain="Yes — capEffortAtParent clamped @slow's :high down to :minimal." data-explain-wrong="Re-read the reviewer spawn record.">
+    <p class="q">3. Why did reviewers run at <code>:minimal</code>?</p>
+    <button class="opt" data-correct="false">the reviewer frontmatter says minimal</button>
+    <button class="opt" data-correct="true">the parent effort ceiling clamped it</button>
+    <button class="opt" data-correct="false">the slow role points at minimal</button>
+    <button class="opt" data-correct="false">the model lacks a high tier</button>
+    <div class="fb"></div>
+  </div>
+
+  <hr>
+
+  <h2>Primary source</h2>
+  <p>The transcript itself. Reproduce every claim:</p>
+  <pre><code>cd ~/.omp/agent/sessions/-Repos-LowBar
+P=2026-12-27T01-36-53-040Z_01a2b524-bb30-71dc-9d0d-9040d9e668dd.jsonl
+jq -rc 'select(.type=="message") | .timestamp as $t |
+  .message.content[]? | select(.type=="toolCall" and .name=="task") |
+  "\($t) \(.arguments.i)"' "$P"</code></pre>
+  <p>Then read the spawn receipts in <code>…/SpecReview.jsonl</code> and <code>…/Issue19.jsonl</code>. For the mechanism, <code>read omp://task-agent-discovery.md</code>, section <em>Effort level suffix</em>.</p>
+
+  <p class="ask"><strong>Ask me anything.</strong> Want the full minute-by-minute dump, or the diff between what those reviews found at <code>:minimal</code> and what they'd find at <code>:high</code>?</p>
+
+  <div class="foot">
+    <a href="../reference/glossary.html">Glossary</a> · Lesson 0002 · ← <a href="0001-what-is-an-agent.html">0001</a>
+  </div>
+</div>
+<script src="../assets/quiz.js"></script>
+</body>
+</html>

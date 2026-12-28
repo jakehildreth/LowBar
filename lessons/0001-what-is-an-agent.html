@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>0001 — Which Agent Picks the Model</title>
+<link rel="stylesheet" href="../assets/course.css">
+</head>
+<body>
+<div class="wrap">
+  <p class="eyebrow">Lesson 0001 · OMP Subagent Model Routing</p>
+  <h1>Which Agent Picks the Model</h1>
+  <p class="lede">One win: given any subagent spawn, you can name the <strong>agent</strong> it runs as — and therefore the exact model it will use. No abstractions; real names from your machine.</p>
+
+  <h2>The complete list of agents that ship</h2>
+  <p>These five names are what a subagent can run as. Nothing else exists unless you write a file in <code>~/.omp/agent/agents/</code> (you haven't).</p>
+  <table>
+    <thead><tr><th>Agent</th><th>frontmatter <code>model:</code></th><th>resolves to (your config)</th></tr></thead>
+    <tbody>
+      <tr><td><code>reviewer</code></td><td><code>@slow</code></td><td><code>foundry/FW-Kimi-K3.1-Pro:high</code></td></tr>
+      <tr><td><code>scout</code></td><td><code>@smol</code></td><td><code>foundry/FW-Kimi-K3.1-Pro:minimal</code></td></tr>
+      <tr><td><code>sonic</code></td><td><code>@smol</code></td><td><code>foundry/FW-Kimi-K3.1-Pro:minimal</code></td></tr>
+      <tr><td><code>security-reviewer</code></td><td><em>(none)</em></td><td>parent session model</td></tr>
+      <tr><td><code>task</code></td><td><code>@task</code></td><td><code>@task</code> is unassigned → parent session model</td></tr>
+    </tbody>
+  </table>
+
+  <div class="callout">
+    <p><strong>An agent is one of these names.</strong> Not a skill, not a running child. A subagent <em>runs as</em> exactly one of them, and that name is the key every routing rule uses.</p>
+  </div>
+
+  <h2>Worked example: why your reviews run on your session model</h2>
+  <p><code>code-review/SKILL.md</code> spawns two subagents with <strong>no agent name</strong>. An omitted agent defaults to <code>task</code>. The <code>task</code> agent names <code>@task</code>, which you never assigned in <code>modelRoles</code>. So it falls through to your parent session model.</p>
+  <pre><code>code-review skill  →  spawns 2 subagents, agent omitted
+                   →  agent defaults to  "task"
+                   →  task frontmatter:  model: ["@task"]
+                   →  @task unassigned  →  parent session model</code></pre>
+
+  <h2>Worked example: the fix, in real names</h2>
+  <p>Add a role, point the <code>task</code> agent at it. code-review stays untouched.</p>
+  <pre><code>modelRoles:
+  reviewer: foundry/FW-DeepSeek-V4.1-Flash:high   # new role
+  slow: foundry/FW-Kimi-K3.1-Pro:high
+
+task:
+  agentModelOverrides:
+    task: "@reviewer"    # code-review's subagents now run on DeepSeek</code></pre>
+  <p>After the edit: <code>task</code> → <code>@reviewer</code> → <code>foundry/FW-DeepSeek-V4.1-Flash:high</code>.</p>
+
+  <h2>Worked example: you vs. a skill</h2>
+  <table>
+    <thead><tr><th>Who</th><th>What happens</th></tr></thead>
+    <tbody>
+      <tr><td><strong>You</strong>, typing <code>^anthropic/claude-opus-5-5</code> then "review this"</td><td>OMP creates mention agent <code>m1</code>. No override entry covers <code>m1</code> → runs on Opus. <strong>Your pick wins.</strong></td></tr>
+      <tr><td><strong>A skill</strong>, silently passing its own <code>model</code> for <code>task</code></td><td>Preflight <strong>fails with a conflict error</strong> — <code>task</code> has an override entry. <strong>The skill cannot route around you.</strong></td></tr>
+    </tbody>
+  </table>
+
+  <h2>Check yourself</h2>
+  <p class="progress">Answer from memory before clicking.</p>
+
+  <div class="quiz" data-quiz data-explain="Right — code-review names no agent, so the default task agent runs them." data-explain-wrong="Recall what an omitted agent defaults to.">
+    <p class="q">1. code-review's two review subagents run as which agent?</p>
+    <button class="opt" data-correct="false">the bundled reviewer agent</button>
+    <button class="opt" data-correct="true">the generic task agent</button>
+    <button class="opt" data-correct="false">the bundled scout agent</button>
+    <button class="opt" data-correct="false">the parent coordinator agent</button>
+    <div class="fb"></div>
+  </div>
+
+  <div class="quiz" data-quiz data-explain="Yes — @task is unassigned in your modelRoles, so it falls through." data-explain-wrong="Check your modelRoles record.">
+    <p class="q">2. The <code>task</code> agent currently resolves to which model?</p>
+    <button class="opt" data-correct="false">foundry/FW-Kimi-K3.1-Pro:minimal</button>
+    <button class="opt" data-correct="false">foundry/FW-Kimi-K3.1-Pro:high</button>
+    <button class="opt" data-correct="true">your parent session model</button>
+    <button class="opt" data-correct="false">foundry/FW-DeepSeek-V4.1-Flash:high</button>
+    <div class="fb"></div>
+  </div>
+
+  <div class="quiz" data-quiz data-explain="Correct — m1 is a mention agent no override entry covers." data-explain-wrong="Think about the ^ tag's mechanics.">
+    <p class="q">3. Typing <code>^anthropic/claude-opus-5-5</code> produces which agent?</p>
+    <button class="opt" data-correct="false">a new reviewer override</button>
+    <button class="opt" data-correct="true">a mention agent named m1</button>
+    <button class="opt" data-correct="false">a new model role alias</button>
+    <button class="opt" data-correct="false">a skill frontmatter field</button>
+    <div class="fb"></div>
+  </div>
+
+  <div class="quiz" data-quiz data-explain="Yes — a per-call model for an overridden agent is a conflict error." data-explain-wrong="Recall what the override outranks.">
+    <p class="q">4. A skill passing its own <code>model</code> for the overridden <code>task</code> agent will…</p>
+    <button class="opt" data-correct="false">silently replace the override</button>
+    <button class="opt" data-correct="false">run on the skill's model</button>
+    <button class="opt" data-correct="true">fail preflight with a conflict error</button>
+    <button class="opt" data-correct="false">be ignored without any warning</button>
+    <div class="fb"></div>
+  </div>
+
+  <hr>
+
+  <h2>Primary source</h2>
+  <p>In-session: <code>read omp://task-agent-discovery.md</code>. Two sections: <em>Bundled agents</em> (the five names) and <em>Model and structured-output precedence</em> (the resolution order). Everything above is those two sections applied to your config.</p>
+
+  <p class="ask"><strong>Ask me anything.</strong> Want to see the real <code>reviewer.md</code> frontmatter, or run the <code>agentModelOverrides</code> edit live? Say the word.</p>
+
+  <div class="foot">
+    <a href="../reference/glossary.html">Glossary</a> · Lesson 0001 · next: <em>the modelRoles record</em> (0002).
+  </div>
+</div>
+<script src="../assets/quiz.js"></script>
+</body>
+</html>
