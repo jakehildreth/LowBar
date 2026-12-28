@@ -472,6 +472,12 @@ try {
     Write-Warning "Run incomplete. Native XML/results unavailable: $($runError.Exception.Message)"
 }
 
+if ($moduleName -eq 'LowBar') {
+    # Self-scan import checks unload the running module and its private function scope.
+    Import-Module (Join-Path $script:LowBarModuleRoot 'LowBar.psd1') -Force -ErrorAction Stop
+    . (Join-Path $script:LowBarModuleRoot 'Private/Reporting.ps1')
+}
+
 $outputErrors = [System.Collections.Generic.List[string]]::new()
 $report = $null
 $projectionError = $null

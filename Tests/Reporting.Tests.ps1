@@ -48,7 +48,8 @@ try {
     $Setup
     `$parameters = Import-Clixml -LiteralPath '$parameterPath'
     `$objects = @(Invoke-LowBar @parameters)
-    @{ Objects = `$objects; Error = `$null } | Export-Clixml -LiteralPath '$resultPath'
+    `$invokeLowBarAvailable = [bool](Get-Command Invoke-LowBar -ErrorAction SilentlyContinue)
+    @{ Objects = `$objects; Error = `$null; InvokeLowBarAvailable = `$invokeLowBarAvailable } | Export-Clixml -LiteralPath '$resultPath'
 } catch {
     @{ Objects = @(); Error = (`$_.ToString() + [Environment]::NewLine + `$_.ScriptStackTrace) } | Export-Clixml -LiteralPath '$resultPath'
 }
@@ -59,6 +60,7 @@ try {
         [pscustomobject]@{
             Objects = @($snapshot.Objects)
             Error = $snapshot.Error
+            InvokeLowBarAvailable = $snapshot.InvokeLowBarAvailable
             Console = $console
             Files = @(Get-ChildItem -LiteralPath $outputPath -File -ErrorAction SilentlyContinue)
         }
@@ -359,6 +361,31 @@ function Invoke-Pester {
         $nativeErrors = ($run.Objects[0].Tests | ForEach-Object { $_.ErrorRecord }) -join "`n"
         $nativeErrors | Should -Match 'Unexpected check failure'
         $nativeErrors | Should -Not -Match 'Recommendation:'
+    }
+
+    It 'writes XML failure recommendations when LowBar scans itself' {
+        $selfRoot = Join-Path $caseRoot 'Self'
+        $null = New-Item -ItemType Directory -Path $selfRoot -Force
+        Copy-Item -LiteralPath $artifactPath -Destination $selfRoot -Recurse
+        $moduleRoot = Join-Path $selfRoot 'LowBar'
+        $outputPath = Join-Path $moduleRoot 'Tests'
+        $manifestPath = Join-Path $moduleRoot 'LowBar.psd1'
+        $manifestText = Get-Content -LiteralPath $manifestPath -Raw
+        Set-Content -LiteralPath $manifestPath -Value ($manifestText -replace "(?m)^Author\s*=.*$", "Author = ''")
+
+        $run = Invoke-ReportCase -Parameters @{ Tag = @('Manifest'); ReportFormat = @('None'); Passthru = $true }
+
+        $run.Error | Should -BeNullOrEmpty
+        $run.InvokeLowBarAvailable | Should -BeTrue
+        $run.Objects[0].FailedCount | Should -BeGreaterThan 0
+        $run.Files.Count | Should -Be 1
+        $run.Files[0].Extension | Should -Be '.xml'
+        $xml = [xml](Get-Content -LiteralPath $run.Files[0].FullName -Raw)
+        $failures = @($xml.SelectNodes('//test-case/failure/message'))
+        $failures.Count | Should -Be $run.Objects[0].FailedCount
+        foreach ($failure in $failures) {
+            $failure.InnerText | Should -Match 'Recommendation: '
+        }
     }
 
     It 'honors config selections and lets explicit None override them without deleting reports' {
