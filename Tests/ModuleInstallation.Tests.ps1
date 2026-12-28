@@ -62,7 +62,9 @@ try {
                 [ConsoleColor]$ForegroundColor,
                 [ConsoleColor]$BackgroundColor
             )
-            $Object | Out-File -LiteralPath $state.HostOutputPath -Append
+            if ([string]$Object -match [char]0x2584) {
+                Add-Content -LiteralPath $state.HostOutputPath -Value 'lowbar-logo'
+            }
         }
     }
     Import-Module -Name LowBar -Force
@@ -206,8 +208,8 @@ Describe 'Get-Target' {
 
         $configRun.Error | Should -BeNullOrEmpty
         $invokeRun.Error | Should -BeNullOrEmpty
-        $configLogoBlocks = [regex]::Matches($configRun.Console, '▄').Count
-        $invokeLogoBlocks = [regex]::Matches($invokeRun.Console, '▄').Count
+        $configLogoBlocks = [regex]::Matches($configRun.Console, 'lowbar-logo').Count
+        $invokeLogoBlocks = [regex]::Matches($invokeRun.Console, 'lowbar-logo').Count
         $configLogoBlocks | Should -BeGreaterThan 0
         $invokeLogoBlocks | Should -Be ($configLogoBlocks * 2)
     }
