@@ -20,8 +20,8 @@
     # -------------------------------------------------------------------------
 
     # Manifest PowerShellVersion must be within this inclusive range.
-    # A null maximum means no upper limit. Desktop is required below 6.0;
-    # Core is required when the range includes 6.0 or later.
+    # A null maximum means no upper limit. The manifest version determines
+    # edition requirements: Desktop below 6.0; Core at 6.0 or later.
     MinimumPowerShellVersion = '5.1'
     MaximumPowerShellVersion = $null
 

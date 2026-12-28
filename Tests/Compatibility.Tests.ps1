@@ -74,12 +74,12 @@ BeforeAll {
 
 Describe 'Manifest PowerShell compatibility ranges' {
     It 'accepts a later manifest version with the default unlimited range' {
-        $moduleRoot = New-CompatibilityModule -Path (Join-Path $TestDrive 'DefaultRange') -PowerShellVersion '7.4' -CompatiblePSEditions Desktop, Core
+        $moduleRoot = New-CompatibilityModule -Path (Join-Path $TestDrive 'DefaultRange') -PowerShellVersion '7.4' -CompatiblePSEditions Core
 
         $result = Invoke-ManifestCompatibility -ModuleRoot $moduleRoot
 
         $result.FailedCount | Should -Be 0
-        $result.PassedCount | Should -Be 3
+        $result.PassedCount | Should -Be 2
     }
 
     It 'derives edition requirements for <Name>' -ForEach @(
@@ -103,9 +103,9 @@ Describe 'Manifest PowerShell compatibility ranges' {
             Name = 'a range crossing PowerShell 6'
             Minimum = '5.1'
             Maximum = '7.4'
-            ManifestVersion = '7.4'
-            Editions = @('Desktop', 'Core')
-            ExpectedPassed = 3
+            ManifestVersion = '5.1'
+            Editions = @('Desktop')
+            ExpectedPassed = 2
         }
         @{
             Name = 'an exact PowerShell 6 Core range'
@@ -144,7 +144,7 @@ Describe 'Manifest PowerShell compatibility ranges' {
             ManifestVersion = '5.0'
             Editions = @('Desktop', 'Core')
             ExpectedFailed = 1
-            ExpectedPassed = 2
+            ExpectedPassed = 1
         }
         @{
             Name = 'the configured maximum'

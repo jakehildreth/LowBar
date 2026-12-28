@@ -212,6 +212,7 @@ function New-LowBarConfig {
     ReportFormat = @($reportFormatLiteral)
 
     # Manifest PowerShellVersion must be in this range. A null maximum has no upper limit.
+    # The manifest version determines editions: Desktop below 6.0; Core at 6.0 or later.
     MinimumPowerShellVersion = '$MinimumPowerShellVersion'
     MaximumPowerShellVersion = $maximumPowerShellVersionLiteral
 

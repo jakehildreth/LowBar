@@ -31,6 +31,12 @@ BeforeDiscovery {
 
     $script:ManifestPath = $manifestFile.FullName
     $script:ModuleName   = $manifestFile.BaseName
+    $manifestData = Import-PowerShellDataFile -LiteralPath $script:ManifestPath
+    $script:ManifestPowerShellVersion = if ($manifestData.ContainsKey('PowerShellVersion')) {
+        [version]$manifestData.PowerShellVersion
+    } else {
+        $null
+    }
 }
 
 Describe 'Module Manifest - <ModuleName>' -Tag 'Unit', 'Manifest' -ForEach @(@{ SourcePath = $script:ManifestPath }) {
@@ -78,14 +84,14 @@ Describe 'Module Manifest - <ModuleName>' -Tag 'Unit', 'Manifest' -ForEach @(@{ 
             }
         }
 
-        if ($MinimumPowerShellVersion -lt [version]'6.0') {
+        if ($script:ManifestPowerShellVersion -lt [version]'6.0') {
             It 'should declare Desktop edition compatibility' {
                 $manifest = Test-ModuleManifest -Path $ManifestPath -ErrorAction SilentlyContinue
                 $manifest.CompatiblePSEditions | Should -Contain 'Desktop' -Because "Recommendation: Verify Windows PowerShell compatibility and add 'Desktop' to CompatiblePSEditions."
             }
         }
 
-        if ($null -eq $MaximumPowerShellVersion -or $MaximumPowerShellVersion -ge [version]'6.0') {
+        if ($script:ManifestPowerShellVersion -ge [version]'6.0') {
             It 'should declare Core edition compatibility' {
                 $manifest = Test-ModuleManifest -Path $ManifestPath -ErrorAction SilentlyContinue
                 $manifest.CompatiblePSEditions | Should -Contain 'Core' -Because "Recommendation: Verify PowerShell Core compatibility and add 'Core' to CompatiblePSEditions."

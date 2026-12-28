@@ -85,8 +85,8 @@ Presets: `Default` (all checks), `Lenient` (drops the contentious ones), `Strict
 
 The manifest accepts PowerShell 5.1 or later by default. Set an inclusive range
 with `MinimumPowerShellVersion` and `MaximumPowerShellVersion`. A null maximum
-means no upper limit. Desktop is required when the minimum is below 6.0. Core is
-required when the range has no maximum or its maximum is 6.0 or later.
+means no upper limit. The manifest's PowerShellVersion determines edition
+requirements: Desktop below 6.0 and Core at 6.0 or later.
 
 ```powershell
 Invoke-LowBar -ModuleRoot 'C:\Code\MyModule' -MinimumPowerShellVersion '5.1' -MaximumPowerShellVersion '7.4'
