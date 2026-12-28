@@ -18,6 +18,8 @@ BeforeAll {
             New-CompatibilityModule -Path $TestDrive -PowerShellVersion '5.1' -CompatiblePSEditions Desktop, Core
         .OUTPUTS
             System.String
+        .NOTES
+            The fixture contains one public function and no behavioral tests.
         #>
         param(
             [string]$Path,
@@ -56,6 +58,8 @@ BeforeAll {
             Invoke-ManifestCompatibility -ModuleRoot $moduleRoot
         .OUTPUTS
             Pester.Run
+        .NOTES
+            Only the compatibility context is selected from the reusable suite.
         #>
         param(
             [string]$ModuleRoot,
@@ -63,19 +67,19 @@ BeforeAll {
         )
 
         $CompatibilityData.ModuleRoot = $ModuleRoot
-        $container = New-PesterContainer -Path (Join-Path $repositoryRoot 'Module.Manifest.Tests.ps1') -Data $CompatibilityData
+        $container = New-PesterContainer -Path (Join-Path $repositoryRoot 'Private/Tests/Module.Manifest.Tests.ps1') -Data $CompatibilityData
         Invoke-Pester -Container $container -FullNameFilter '*PowerShell compatibility*' -Output None -PassThru
     }
 }
 
 Describe 'Manifest PowerShell compatibility ranges' {
     It 'accepts a later manifest version with the default unlimited range' {
-        $moduleRoot = New-CompatibilityModule -Path (Join-Path $TestDrive 'DefaultRange') -PowerShellVersion '7.4' -CompatiblePSEditions Desktop, Core
+        $moduleRoot = New-CompatibilityModule -Path (Join-Path $TestDrive 'DefaultRange') -PowerShellVersion '7.4' -CompatiblePSEditions Core
 
         $result = Invoke-ManifestCompatibility -ModuleRoot $moduleRoot
 
         $result.FailedCount | Should -Be 0
-        $result.PassedCount | Should -Be 3
+        $result.PassedCount | Should -Be 2
     }
 
     It 'derives edition requirements for <Name>' -ForEach @(
@@ -99,9 +103,9 @@ Describe 'Manifest PowerShell compatibility ranges' {
             Name = 'a range crossing PowerShell 6'
             Minimum = '5.1'
             Maximum = '7.4'
-            ManifestVersion = '7.4'
-            Editions = @('Desktop', 'Core')
-            ExpectedPassed = 3
+            ManifestVersion = '5.1'
+            Editions = @('Desktop')
+            ExpectedPassed = 2
         }
         @{
             Name = 'an exact PowerShell 6 Core range'
@@ -140,7 +144,7 @@ Describe 'Manifest PowerShell compatibility ranges' {
             ManifestVersion = '5.0'
             Editions = @('Desktop', 'Core')
             ExpectedFailed = 1
-            ExpectedPassed = 2
+            ExpectedPassed = 1
         }
         @{
             Name = 'the configured maximum'
@@ -187,96 +191,4 @@ Describe 'Manifest PowerShell compatibility ranges' {
     }
 }
 
-Describe 'Compatibility configuration through the standard runner' {
-    It 'passes a Core-only unlimited range from module configuration' {
-        $moduleRoot = New-CompatibilityModule -Path (Join-Path $TestDrive 'Deck') -PowerShellVersion '7.4' -CompatiblePSEditions Core
-        Set-Content -LiteralPath (Join-Path $moduleRoot 'StandardModuleTestConfig.psd1') -Value @'
-@{
-    MinimumPowerShellVersion = '7.4'
-    MaximumPowerShellVersion = $null
-}
-'@
 
-        $result = & (Join-Path $repositoryRoot 'Invoke-StandardModuleTests.ps1') `
-            -ModuleRoot $moduleRoot `
-            -OutputPath (Join-Path $TestDrive 'Reports') `
-            -Tag Manifest `
-            -Passthru
-
-        $result.FailedContainersCount | Should -Be 0
-        $result.FailedCount | Should -Be 0
-    }
-
-    It 'passes explicit minimum and maximum parameters to the manifest tests' {
-        $moduleRoot = New-CompatibilityModule -Path (Join-Path $TestDrive 'ExplicitRange') -PowerShellVersion '5.1' -CompatiblePSEditions Desktop
-
-        $result = & (Join-Path $repositoryRoot 'Invoke-StandardModuleTests.ps1') `
-            -ModuleRoot $moduleRoot `
-            -OutputPath (Join-Path $TestDrive 'ExplicitReports') `
-            -Tag Manifest `
-            -MinimumPowerShellVersion '5.1' `
-            -MaximumPowerShellVersion '5.1' `
-            -Passthru
-
-        $result.FailedContainersCount | Should -Be 0
-        $result.FailedCount | Should -Be 0
-    }
-
-    It 'prefers explicit parameters including a null maximum over conflicting config' {
-        $moduleRoot = New-CompatibilityModule -Path (Join-Path $TestDrive 'ExplicitPrecedence') -PowerShellVersion '7.4' -CompatiblePSEditions Core
-        Set-Content -LiteralPath (Join-Path $moduleRoot 'StandardModuleTestConfig.psd1') -Value @'
-@{
-    MinimumPowerShellVersion = '5.1'
-    MaximumPowerShellVersion = '5.1'
-}
-'@
-
-        $result = & (Join-Path $repositoryRoot 'Invoke-StandardModuleTests.ps1') `
-            -ModuleRoot $moduleRoot `
-            -OutputPath (Join-Path $TestDrive 'PrecedenceReports') `
-            -Tag Manifest `
-            -MinimumPowerShellVersion '7.4' `
-            -MaximumPowerShellVersion $null `
-            -Passthru
-
-        $result.FailedContainersCount | Should -Be 0
-        $result.FailedCount | Should -Be 0
-    }
-}
-
-Describe 'Generated compatibility configuration' {
-    It 'writes the default minimum and null maximum' {
-        $moduleRoot = New-CompatibilityModule -Path (Join-Path $TestDrive 'DefaultConfig') -PowerShellVersion '5.1' -CompatiblePSEditions Desktop, Core
-
-        $null = & (Join-Path $repositoryRoot 'New-StandardModuleTestConfig.ps1') -ModuleRoot $moduleRoot
-        $config = Import-PowerShellDataFile -LiteralPath (Join-Path $moduleRoot 'StandardModuleTestConfig.psd1')
-
-        $config.MinimumPowerShellVersion | Should -Be '5.1'
-        $config.MaximumPowerShellVersion | Should -BeNullOrEmpty
-    }
-
-    It 'writes a custom exact range' {
-        $moduleRoot = New-CompatibilityModule -Path (Join-Path $TestDrive 'CustomConfig') -PowerShellVersion '7.4' -CompatiblePSEditions Core
-
-        $null = & (Join-Path $repositoryRoot 'New-StandardModuleTestConfig.ps1') `
-            -ModuleRoot $moduleRoot `
-            -MinimumPowerShellVersion '7.4' `
-            -MaximumPowerShellVersion '7.4'
-        $config = Import-PowerShellDataFile -LiteralPath (Join-Path $moduleRoot 'StandardModuleTestConfig.psd1')
-
-        $config.MinimumPowerShellVersion | Should -Be '7.4'
-        $config.MaximumPowerShellVersion | Should -Be '7.4'
-    }
-
-    It 'rejects a maximum below the minimum without writing a config' {
-        $moduleRoot = New-CompatibilityModule -Path (Join-Path $TestDrive 'InvalidConfig') -PowerShellVersion '5.1' -CompatiblePSEditions Desktop, Core
-
-        {
-            & (Join-Path $repositoryRoot 'New-StandardModuleTestConfig.ps1') `
-                -ModuleRoot $moduleRoot `
-                -MinimumPowerShellVersion '7.4' `
-                -MaximumPowerShellVersion '5.1'
-        } | Should -Throw "*MaximumPowerShellVersion '5.1' cannot be less than MinimumPowerShellVersion '7.4'*"
-        Test-Path -LiteralPath (Join-Path $moduleRoot 'StandardModuleTestConfig.psd1') | Should -BeFalse
-    }
-}

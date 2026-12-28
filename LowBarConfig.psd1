@@ -1,10 +1,9 @@
-# StandardModuleTestConfig.psd1
-# Drop this file into your module root so Invoke-StandardModuleTests.ps1
-# picks it up automatically. Parameters passed explicitly to that script
-# always override the values here.
+# LowBarConfig.psd1
+# Drop this file into your module root so Invoke-LowBar picks it up
+# automatically. Explicit parameters always override the values here.
 #
 # Generate this file with:
-#   .\New-StandardModuleTestConfig.ps1 -ModuleRoot 'C:\path\to\MyModule'
+#   New-LowBarConfig -ModuleRoot 'C:\path\to\MyModule'
 #
 # Available presets:
 #   Default  -- all checks enabled (same as leaving every key at $true)
@@ -21,8 +20,8 @@
     # -------------------------------------------------------------------------
 
     # Manifest PowerShellVersion must be within this inclusive range.
-    # A null maximum means no upper limit. Desktop is required below 6.0;
-    # Core is required when the range includes 6.0 or later.
+    # A null maximum means no upper limit. The manifest version determines
+    # edition requirements: Desktop below 6.0; Core at 6.0 or later.
     MinimumPowerShellVersion = '5.1'
     MaximumPowerShellVersion = $null
 

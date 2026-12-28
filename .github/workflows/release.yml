@@ -1,0 +1,107 @@
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: CalVer yyyy.M.dHHmm (blank uses the current UTC minute)
+        required: false
+        type: string
+
+permissions:
+  contents: write
+  pull-requests: read
+
+jobs:
+  release:
+    name: Build, verify, and publish
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.build.outputs.version }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Verify pull request and installed-artifact gates
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_SHA: ${{ github.sha }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          if ($env:GITHUB_REF -ne "refs/heads/$env:DEFAULT_BRANCH") {
+              throw 'Releases must run from the default branch after pull request integration.'
+          }
+
+          $pullRequests = @(gh api "repos/$env:GITHUB_REPOSITORY/commits/$env:RELEASE_SHA/pulls" | ConvertFrom-Json)
+          $mergedPullRequests = @($pullRequests | Where-Object {
+              $_.merged_at -and $_.merge_commit_sha -eq $env:RELEASE_SHA
+          })
+          if ($mergedPullRequests.Count -lt 1) {
+              throw 'The release commit must be the result of a merged pull request.'
+          }
+
+          $runs = gh api "repos/$env:GITHUB_REPOSITORY/actions/workflows/installed-artifact.yml/runs?head_sha=$env:RELEASE_SHA&event=push&status=completed&per_page=100" |
+              ConvertFrom-Json
+          $successfulRuns = @($runs.workflow_runs | Where-Object conclusion -eq 'success')
+          if ($successfulRuns.Count -lt 1) {
+              throw 'The Installed artifact workflow must pass for the exact release commit.'
+          }
+
+      - name: Install packaging dependencies
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Set-PSRepository -Name PSGallery -InstallationPolicy Trusted
+          Install-Module -Name Microsoft.PowerShell.PSResourceGet -Force -AllowClobber
+          Install-Module -Name Pester -MinimumVersion '5.2.0' -Force -AllowClobber
+          Install-Module -Name PSScriptAnalyzer -MinimumVersion '1.25.0' -Force
+
+      - name: Build and compare release artifacts
+        id: build
+        shell: pwsh
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $parameters = @{ OutputPath = Join-Path $env:RUNNER_TEMP 'LowBarRelease' }
+          if (-not [string]::IsNullOrWhiteSpace($env:INPUT_VERSION)) {
+              $parameters.Version = $env:INPUT_VERSION
+          }
+          $release = & ./Build/New-LowBarRelease.ps1 @parameters
+          "version=$($release.Version)" >> $env:GITHUB_OUTPUT
+          "gallery-package=$($release.GalleryPackagePath)" >> $env:GITHUB_OUTPUT
+          "zip-package=$($release.ZipPath)" >> $env:GITHUB_OUTPUT
+
+      - name: Publish the verified Gallery package
+        shell: pwsh
+        env:
+          GALLERY_PACKAGE: ${{ steps.build.outputs.gallery-package }}
+          PSGALLERY_API_KEY: ${{ secrets.PSGALLERY_API_KEY }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Publish-PSResource -NupkgPath $env:GALLERY_PACKAGE `
+              -Repository PSGallery `
+              -ApiKey $env:PSGALLERY_API_KEY `
+              -SkipDependenciesCheck
+
+      - name: Create the versioned GitHub tag and release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_SHA: ${{ github.sha }}
+          RELEASE_VERSION: ${{ steps.build.outputs.version }}
+          ZIP_PACKAGE: ${{ steps.build.outputs.zip-package }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          gh release create $env:RELEASE_VERSION $env:ZIP_PACKAGE `
+              --repo $env:GITHUB_REPOSITORY `
+              --target $env:RELEASE_SHA `
+              --title "LowBar $env:RELEASE_VERSION" `
+              --generate-notes
