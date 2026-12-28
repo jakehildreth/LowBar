@@ -11,41 +11,32 @@ LowBar declares both module minimums as import-time dependencies in its manifest
 PSScriptAnalyzer 1.25.0 supports PowerShell 5.1 and is the tested baseline.
 Check your chosen Pester version's own PowerShell requirements too.
 
-### PowerShell Gallery
+### Build from source
+
+LowBar is not yet published to PowerShell Gallery or GitHub Releases. Clone the
+repository and install its dependencies:
 
 ```powershell
-Install-Module LowBar -Scope CurrentUser
+git clone https://github.com/jakehildreth/LowBar.git
+Set-Location LowBar
+Install-Module Pester -MinimumVersion 5.2.0 -Scope CurrentUser
+Install-Module PSScriptAnalyzer -MinimumVersion 1.25.0 -Scope CurrentUser
+```
+
+Build the staged module, then copy its complete `LowBar` directory into a
+directory on `$Env:PSModulePath`:
+
+```powershell
+$release = & ./Build/New-LowBarRelease.ps1 -OutputPath ./artifacts
+Copy-Item -LiteralPath $release.StagedModulePath -Destination '<module-directory>/LowBar' -Recurse
 Import-Module LowBar
 ```
 
-`Install-Module` reads LowBar's dependency declarations and acquires missing Pester and PSScriptAnalyzer dependencies from PowerShell Gallery. If your repository policy requires separate dependency installation, use:
-
-```powershell
-Install-Module Pester -MinimumVersion 5.2.0 -Scope CurrentUser
-Install-Module PSScriptAnalyzer -MinimumVersion 1.25.0 -Scope CurrentUser
-Install-Module LowBar -Scope CurrentUser
-```
-
-### GitHub release ZIP
-
-Download `LowBar.<version>.zip` from the matching [GitHub release](https://github.com/jakehildreth/LowBar/releases). A manually copied ZIP cannot acquire dependencies, so install both required modules separately before importing LowBar:
-
-```powershell
-Install-Module Pester -MinimumVersion 5.2.0 -Scope CurrentUser
-Install-Module PSScriptAnalyzer -MinimumVersion 1.25.0 -Scope CurrentUser
-```
-
-Extract the ZIP and copy its complete top-level `LowBar` directory into a directory on `$Env:PSModulePath`. Common current-user locations are:
+Common current-user module directories are:
 
 - Windows PowerShell 5.1: `$HOME\Documents\WindowsPowerShell\Modules`
 - PowerShell 7 on Windows: `$HOME\Documents\PowerShell\Modules`
 - PowerShell 7 on macOS and Linux: `$HOME/.local/share/powershell/Modules`
-
-Then import by name from any working directory:
-
-```powershell
-Import-Module LowBar
-```
 
 ## Quick start
 
@@ -83,10 +74,21 @@ New-LowBarConfig -ModuleRoot 'C:\Code\MyModule'
 
 Presets: `Default` (all checks), `Lenient` (drops the contentious ones), `Strict` (reserved for future stricter rules).
 
-The manifest accepts PowerShell 5.1 or later by default. Set an inclusive range
-with `MinimumPowerShellVersion` and `MaximumPowerShellVersion`. A null maximum
-means no upper limit. The manifest's PowerShellVersion determines edition
-requirements: Desktop below 6.0 and Core at 6.0 or later.
+The manifest accepts PowerShell 5.1 or later by default. Both the runner and
+config generator accept these parameters:
+
+| Parameter | Default | Purpose |
+|---|---|---|
+| `MinimumPowerShellVersion` | `5.1` | Lowest PowerShell version allowed in the module manifest |
+| `MaximumPowerShellVersion` | `$null` | Highest PowerShell version allowed; `$null` means no upper limit |
+
+
+Set the defaults when generating a config:
+
+```powershell
+```
+
+Or override the configured values for one run:
 
 ```powershell
 Invoke-LowBar -ModuleRoot 'C:\Code\MyModule' -MinimumPowerShellVersion '5.1' -MaximumPowerShellVersion '7.4'
