@@ -179,6 +179,21 @@ Describe 'Get-Target' {
         Test-Path -LiteralPath (Join-Path $moduleRoot 'StandardModuleTestConfig.psd1') | Should -BeFalse
     }
 
+    It 'renders the logo on import and every Invoke-LowBar invocation' {
+        $configRun = Invoke-InstalledCommand -Parameters @{ ModuleRoot = $moduleRoot }
+        $invokeRun = Invoke-InstalledCommand -CommandName Invoke-LowBar -Parameters @{
+            ModuleRoot = $moduleRoot
+            Tag = @('Structure')
+        }
+
+        $configRun.Error | Should -BeNullOrEmpty
+        $invokeRun.Error | Should -BeNullOrEmpty
+        $configLogoBlocks = [regex]::Matches($configRun.Console, '▄').Count
+        $invokeLogoBlocks = [regex]::Matches($invokeRun.Console, '▄').Count
+        $configLogoBlocks | Should -BeGreaterThan 0
+        $invokeLogoBlocks | Should -Be ($configLogoBlocks * 2)
+    }
+
     It 'runs exactly seven installed hygiene containers against a separate target from an unrelated directory' {
         Set-Content -LiteralPath (Join-Path $unrelatedPath 'Unrelated.Tests.ps1') -Value "throw 'Caller test must not run'"
         Set-Content -LiteralPath (Join-Path $moduleRoot 'Tests/Unrelated.Tests.ps1') -Value "throw 'Target test must not run'"

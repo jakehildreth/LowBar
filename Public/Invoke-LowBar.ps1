@@ -223,6 +223,7 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
+. (Join-Path $script:LowBarModuleRoot 'Private/Show-LowBarLogo.ps1')
 $testLibRoot = Join-Path $script:LowBarModuleRoot 'Private/Tests'
 
 if (-not (Test-Path -LiteralPath $ModuleRoot -PathType Container)) {

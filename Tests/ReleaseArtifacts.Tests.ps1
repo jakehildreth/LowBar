@@ -86,6 +86,7 @@ Describe 'CalVer release artifacts' {
             'Private/Fonts/OFL-CommitMono.txt'
             'Private/Fonts/OFL-Inter.txt'
             'Private/Reporting.ps1'
+            'Private/Show-LowBarLogo.ps1'
             'Private/Tests/Module.AdvancedFunction.Tests.ps1'
             'Private/Tests/Module.CBH.Tests.ps1'
             'Private/Tests/Module.Formatting.Tests.ps1'
