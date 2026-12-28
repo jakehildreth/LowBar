@@ -22,7 +22,8 @@ BeforeAll {
         #>
         param(
             [string]$CommandName = 'New-LowBarConfig',
-            [hashtable]$Parameters
+            [hashtable]$Parameters,
+            [switch]$CaptureHostOutput
         )
 
         $installRoot = Join-Path $caseRoot 'Modules'
@@ -34,19 +35,22 @@ BeforeAll {
         $parameterPath = Join-Path $runRoot 'parameters.clixml'
         $resultPath = Join-Path $runRoot 'result.clixml'
         $statePath = Join-Path $runRoot 'state.clixml'
+        $transcriptPath = Join-Path $runRoot 'console.txt'
         $Parameters | Export-Clixml -LiteralPath $parameterPath
         @{
             ParameterPath = $parameterPath
             ResultPath = $resultPath
             CommandName = $CommandName
-            ModulePath = @($installRoot, $pesterRoot, $analyzerRoot) -join [IO.Path]::PathSeparator
+            ModulePath = @($installRoot, $pesterRoot, $analyzerRoot, (Join-Path $PSHOME 'Modules')) -join [IO.Path]::PathSeparator
             UnrelatedPath = $unrelatedPath
+            TranscriptPath = if ($CaptureHostOutput) { $transcriptPath } else { $null }
         } | Export-Clixml -LiteralPath $statePath
 
         $command = (@'
 $ErrorActionPreference = 'Stop'
 $state = Import-Clixml -Path '__STATE_PATH__'
 $commands = @()
+if ($state.TranscriptPath) { $null = Start-Transcript -LiteralPath $state.TranscriptPath }
 try {
     $env:PSModulePath = [string]$state.ModulePath
     Set-Location -LiteralPath $state.UnrelatedPath
@@ -59,10 +63,15 @@ try {
 } catch {
     @{ Objects = @(); Commands = $commands; Error = $_.ToString(); ErrorId = $_.FullyQualifiedErrorId } |
         Export-Clixml -LiteralPath $state.ResultPath
+} finally {
+    if ($state.TranscriptPath) { $null = Stop-Transcript }
 }
 '@).Replace('__STATE_PATH__', $statePath.Replace("'", "''"))
         $encodedCommand = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($command))
         $console = & $engine -NoProfile -NonInteractive -OutputFormat Text -EncodedCommand $encodedCommand 2>&1 | Out-String
+        if ($CaptureHostOutput) {
+            $console = Get-Content -LiteralPath $transcriptPath -Raw
+        }
         $snapshot = Import-Clixml -Path $resultPath
         [pscustomobject]@{
             Objects = @($snapshot.Objects)
@@ -180,8 +189,8 @@ Describe 'Get-Target' {
     }
 
     It 'renders the logo on import and every Invoke-LowBar invocation' {
-        $configRun = Invoke-InstalledCommand -Parameters @{ ModuleRoot = $moduleRoot }
-        $invokeRun = Invoke-InstalledCommand -CommandName Invoke-LowBar -Parameters @{
+        $configRun = Invoke-InstalledCommand -Parameters @{ ModuleRoot = $moduleRoot } -CaptureHostOutput
+        $invokeRun = Invoke-InstalledCommand -CommandName Invoke-LowBar -CaptureHostOutput -Parameters @{
             ModuleRoot = $moduleRoot
             Tag = @('Structure')
         }
@@ -268,21 +277,23 @@ Describe 'Get-Target' {
 
     It 'prefers explicit compatibility parameters including a null maximum over target configuration' {
         $manifestPath = Join-Path $moduleRoot 'Target.psd1'
+        $targetVersion = if ($PSVersionTable.PSVersion.Major -le 5) { '5.1' } else { '7.4' }
+        $targetEditions = if ($targetVersion -eq '5.1') { 'Desktop, Core' } else { 'Core' }
         $manifest = Get-Content -LiteralPath $manifestPath -Raw
-        $manifest = $manifest -replace "PowerShellVersion = '5\.1'", "PowerShellVersion = '7.4'"
-        $manifest = $manifest -replace "CompatiblePSEditions = @\('Desktop', 'Core'\)", "CompatiblePSEditions = @('Core')"
+        $manifest = $manifest -replace "PowerShellVersion = '5\.1'", "PowerShellVersion = '$targetVersion'"
+        $manifest = $manifest -replace "CompatiblePSEditions = @\('Desktop', 'Core'\)", "CompatiblePSEditions = @($targetEditions)"
         Set-Content -LiteralPath $manifestPath -Value $manifest
         Set-Content -LiteralPath (Join-Path $moduleRoot 'LowBarConfig.psd1') -Value @'
 @{
-    MinimumPowerShellVersion = '5.1'
-    MaximumPowerShellVersion = '5.1'
+    MinimumPowerShellVersion = '4.0'
+    MaximumPowerShellVersion = '4.0'
 }
 '@
 
         $run = Invoke-InstalledCommand -CommandName Invoke-LowBar -Parameters @{
             ModuleRoot = $moduleRoot
             Tag = @('Manifest')
-            MinimumPowerShellVersion = '7.4'
+            MinimumPowerShellVersion = $targetVersion
             MaximumPowerShellVersion = $null
             Passthru = $true
         }

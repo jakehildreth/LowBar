@@ -32,7 +32,7 @@ BeforeAll {
         if (-not (Test-Path -LiteralPath (Join-Path $installRoot 'LowBar/LowBar.psd1'))) {
             $null = Install-LowBar -InstallRoot $installRoot -ArtifactPath $artifactPath
         }
-        $modulePath = @($installRoot, $pesterRoot, $analyzerRoot) -join [IO.Path]::PathSeparator
+        $modulePath = @($installRoot, $pesterRoot, $analyzerRoot, (Join-Path $PSHOME 'Modules')) -join [IO.Path]::PathSeparator
         $unrelatedPath = Join-Path $caseRoot 'Elsewhere'
         $null = New-Item -ItemType Directory -Path $unrelatedPath -Force
         $parameterPath = Join-Path $caseRoot 'parameters.clixml'
