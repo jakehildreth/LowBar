@@ -54,18 +54,21 @@ try {
     $env:PSModulePath = [string]$state.ModulePath
     Set-Location -LiteralPath $state.UnrelatedPath
     if ($state.HostOutputPath) {
-        Import-Module -Name LowBar -Force 6>&1 | Out-File -LiteralPath $state.HostOutputPath
-    } else {
-        Import-Module -Name LowBar -Force
+        function global:Write-Host {
+            param(
+                [Parameter(Position = 0, ValueFromPipeline = $true)]
+                $Object,
+                [switch]$NoNewline,
+                [ConsoleColor]$ForegroundColor,
+                [ConsoleColor]$BackgroundColor
+            )
+            $Object | Out-File -LiteralPath $state.HostOutputPath -Append
+        }
     }
+    Import-Module -Name LowBar -Force
     $commands = @(Get-Command -Module LowBar | ForEach-Object Name | Sort-Object)
     $parameters = Import-Clixml -Path $state.ParameterPath
-    if ($state.HostOutputPath) {
-        $objects = @()
-        & $state.CommandName @parameters 6>&1 | Out-File -LiteralPath $state.HostOutputPath -Append
-    } else {
-        $objects = @(& $state.CommandName @parameters)
-    }
+    $objects = @(& $state.CommandName @parameters)
     @{ Objects = $objects; Commands = $commands; Error = $null; ErrorId = $null } |
         Export-Clixml -LiteralPath $state.ResultPath
 } catch {
