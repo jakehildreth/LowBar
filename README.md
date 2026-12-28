@@ -82,10 +82,14 @@ config generator accept these parameters:
 | `MinimumPowerShellVersion` | `5.1` | Lowest PowerShell version allowed in the module manifest |
 | `MaximumPowerShellVersion` | `$null` | Highest PowerShell version allowed; `$null` means no upper limit |
 
+The range is inclusive. A null maximum means no upper limit. The manifest's
+PowerShellVersion determines edition requirements: Desktop below 6.0 and Core
+at 6.0 or later.
 
 Set the defaults when generating a config:
 
 ```powershell
+New-LowBarConfig -ModuleRoot 'C:\Code\MyModule' -MinimumPowerShellVersion '5.1' -MaximumPowerShellVersion '7.4'
 ```
 
 Or override the configured values for one run:
