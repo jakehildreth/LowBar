@@ -35,7 +35,7 @@ BeforeAll {
         $parameterPath = Join-Path $runRoot 'parameters.clixml'
         $resultPath = Join-Path $runRoot 'result.clixml'
         $statePath = Join-Path $runRoot 'state.clixml'
-        $transcriptPath = Join-Path $runRoot 'console.txt'
+        $hostOutputPath = Join-Path $runRoot 'host-output.txt'
         $Parameters | Export-Clixml -LiteralPath $parameterPath
         @{
             ParameterPath = $parameterPath
@@ -43,34 +43,40 @@ BeforeAll {
             CommandName = $CommandName
             ModulePath = @($installRoot, $pesterRoot, $analyzerRoot, (Join-Path $PSHOME 'Modules')) -join [IO.Path]::PathSeparator
             UnrelatedPath = $unrelatedPath
-            TranscriptPath = if ($CaptureHostOutput) { $transcriptPath } else { $null }
+            HostOutputPath = if ($CaptureHostOutput) { $hostOutputPath } else { $null }
         } | Export-Clixml -LiteralPath $statePath
 
         $command = (@'
 $ErrorActionPreference = 'Stop'
 $state = Import-Clixml -Path '__STATE_PATH__'
 $commands = @()
-if ($state.TranscriptPath) { $null = Start-Transcript -LiteralPath $state.TranscriptPath }
 try {
     $env:PSModulePath = [string]$state.ModulePath
     Set-Location -LiteralPath $state.UnrelatedPath
-    Import-Module -Name LowBar -Force
+    if ($state.HostOutputPath) {
+        Import-Module -Name LowBar -Force 6>&1 | Out-File -LiteralPath $state.HostOutputPath
+    } else {
+        Import-Module -Name LowBar -Force
+    }
     $commands = @(Get-Command -Module LowBar | ForEach-Object Name | Sort-Object)
     $parameters = Import-Clixml -Path $state.ParameterPath
-    $objects = @(& $state.CommandName @parameters)
+    if ($state.HostOutputPath) {
+        $objects = @()
+        & $state.CommandName @parameters 6>&1 | Out-File -LiteralPath $state.HostOutputPath -Append
+    } else {
+        $objects = @(& $state.CommandName @parameters)
+    }
     @{ Objects = $objects; Commands = $commands; Error = $null; ErrorId = $null } |
         Export-Clixml -LiteralPath $state.ResultPath
 } catch {
     @{ Objects = @(); Commands = $commands; Error = $_.ToString(); ErrorId = $_.FullyQualifiedErrorId } |
         Export-Clixml -LiteralPath $state.ResultPath
-} finally {
-    if ($state.TranscriptPath) { $null = Stop-Transcript }
 }
 '@).Replace('__STATE_PATH__', $statePath.Replace("'", "''"))
         $encodedCommand = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($command))
         $console = & $engine -NoProfile -NonInteractive -OutputFormat Text -EncodedCommand $encodedCommand 2>&1 | Out-String
         if ($CaptureHostOutput) {
-            $console = Get-Content -LiteralPath $transcriptPath -Raw
+            $console = Get-Content -LiteralPath $hostOutputPath -Raw
         }
         $snapshot = Import-Clixml -Path $resultPath
         [pscustomobject]@{
