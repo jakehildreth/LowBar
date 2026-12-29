@@ -28,13 +28,8 @@ param(
     [string[]]$PublicFunctionPaths = @('Public')
 )
 
-    $manifestFile = Get-ChildItem -Path $ModuleRoot -Filter '*.psd1' -File |
-        Where-Object { $_.Name -ne 'LowBarConfig.psd1' } |
-        Select-Object -First 1
-
-    if (-not $manifestFile) {
-        throw "No .psd1 manifest found in '$ModuleRoot'."
-    }
+    . (Join-Path $PSScriptRoot '../Resolve-LowBarModuleManifest.ps1')
+    $manifestFile = Resolve-LowBarModuleManifest -ModuleRoot $ModuleRoot
 
     $manifestPath = $manifestFile.FullName
     $moduleName   = $manifestFile.BaseName

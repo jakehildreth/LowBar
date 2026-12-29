@@ -278,10 +278,8 @@ if ($bp.ContainsKey('ReportFormat')) {
 }
 $reportFormats = @(Resolve-StandardReportFormat -Selection $selection -ErrorAction Stop)
 
-$moduleFile = Get-ChildItem -LiteralPath $ModuleRoot -Filter '*.psd1' -File -ErrorAction Stop |
-    Where-Object { $_.Name -ne 'LowBarConfig.psd1' } |
-    Select-Object -First 1
-$moduleName = if ($moduleFile) { $moduleFile.BaseName } else { (Get-Item -LiteralPath $ModuleRoot -ErrorAction Stop).Name }
+$moduleFile = Resolve-LowBarModuleManifest -ModuleRoot $ModuleRoot
+$moduleName = $moduleFile.BaseName
 $runTimestamp = (Get-Date).ToUniversalTime().ToString("yyyyMMdd'T'HHmmssfff'Z'", [cultureinfo]::InvariantCulture)
 $OutputPath = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputPath)
 if (-not (Test-Path -LiteralPath $OutputPath)) {

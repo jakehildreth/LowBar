@@ -112,6 +112,18 @@ Export-ModuleMember -Function Get-Sample
         ([xml](Get-Content -LiteralPath $run.Files[0].FullName -Raw)).DocumentElement.LocalName | Should -Be 'test-results'
     }
 
+    It 'uses the directory-named manifest when other root data files exist' {
+        New-ModuleManifest -Path (Join-Path $moduleRoot 'layout.tui.psd1') -ModuleVersion '1.0' -Author 'Fixture' -Description 'Unrelated data file'
+
+        $run = Invoke-ReportCase -Parameters @{ Tag = @('CBH'); ReportFormat = @('All') }
+
+        $run.Error | Should -BeNullOrEmpty
+        $run.Files.Count | Should -Be 3
+        @($run.Files | Where-Object { $_.Name -notmatch '^Sample\.StandardTests\.\d{8}T\d{9}Z\.(xml|html|md)$' }).Count | Should -Be 0
+        $run.Console | Should -Match 'Comment-Based Help - Sample'
+        $run.Console | Should -Not -Match 'layout\.tui'
+    }
+
     It 'writes all selected reports from one run, grouped by source file, without success-stream text' {
         Add-Content -LiteralPath (Join-Path $moduleRoot 'Public\Get-Sample.ps1') -Value "`t# failing formatting   "
         $run = Invoke-ReportCase -Parameters @{ ReportFormat = @('All') }
