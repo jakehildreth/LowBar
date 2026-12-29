@@ -28,7 +28,6 @@ param(
     [string[]]$PublicFunctionPaths = @('Public')
 )
 
-BeforeDiscovery {
     $manifestFile = Get-ChildItem -Path $ModuleRoot -Filter '*.psd1' -File |
         Where-Object { $_.Name -ne 'LowBarConfig.psd1' } |
         Select-Object -First 1
@@ -85,7 +84,6 @@ BeforeDiscovery {
     $script:functionCases = @($functionCases)
     $script:moduleName    = $moduleName
     $script:manifestPath  = $manifestPath
-}
 
 Describe 'Comment-Based Help - <ModuleName>' -Tag 'Unit', 'CBH' -ForEach @(@{ ModuleName = $script:moduleName; ManifestPath = $script:manifestPath }) {
     BeforeAll {
@@ -100,30 +98,30 @@ Describe 'Comment-Based Help - <ModuleName>' -Tag 'Unit', 'CBH' -ForEach @(@{ Mo
         BeforeAll {
             # Get-Help returns different object types depending on help presence;
             # use -ErrorAction SilentlyContinue and check properties explicitly.
-            $help = Get-Help -Name $FunctionName -Full -ErrorAction SilentlyContinue
+            $script:help = Get-Help -Name $FunctionName -Full -ErrorAction SilentlyContinue
         }
 
         It 'should have a .SYNOPSIS' {
-            $help.Synopsis | Should -Not -BeNullOrEmpty -Because "$FunctionName must have .SYNOPSIS. Recommendation: Add a .SYNOPSIS section with a short summary to the function comment-based help."
+            $script:help.Synopsis | Should -Not -BeNullOrEmpty -Because "$FunctionName must have .SYNOPSIS. Recommendation: Add a .SYNOPSIS section with a short summary to the function comment-based help."
         }
 
         It 'should have a .DESCRIPTION' {
             # Description comes back as an object with a .Text property in full help.
-            $descText = if ($help.Description) {
-                ($help.Description | ForEach-Object { $_.Text }) -join ''
+            $descText = if ($script:help.Description) {
+                ($script:help.Description | ForEach-Object { $_.Text }) -join ''
             } else { '' }
             $descText | Should -Not -BeNullOrEmpty -Because "$FunctionName must have .DESCRIPTION. Recommendation: Add a .DESCRIPTION section with text to the function comment-based help."
         }
 
         It 'should have at least one .EXAMPLE' {
-            $exampleCount = if ($help.Examples) { @($help.Examples.Example).Count } else { 0 }
-            $exampleCount | Should -BeGreaterThan 0 `
-                -Because "$FunctionName must have at least one .EXAMPLE. Recommendation: Add a .EXAMPLE section with a working command to the function comment-based help."
+            $exampleCount = if ($script:help.Examples) { @($script:help.Examples.Example).Count } else { 0 }
+            $exampleCount |
+                Should -BeGreaterThan 0 -Because "$FunctionName must have at least one .EXAMPLE. Recommendation: Add a .EXAMPLE section with a working command to the function comment-based help."
         }
 
         It 'should have .OUTPUTS' {
-            $outputText = if ($help.ReturnValues) {
-                ($help.ReturnValues.ReturnValue |
+            $outputText = if ($script:help.ReturnValues) {
+                ($script:help.ReturnValues.ReturnValue |
                     ForEach-Object { $_.Type.Name }) -join ''
             } else { '' }
             $outputText | Should -Not -BeNullOrEmpty -Because "$FunctionName must have .OUTPUTS. Recommendation: Add a .OUTPUTS section describing the return type, or None if the function returns no output."
@@ -133,17 +131,17 @@ Describe 'Comment-Based Help - <ModuleName>' -Tag 'Unit', 'CBH' -ForEach @(@{ Mo
         if ($ParamNames.Count -gt 0) {
             It '.PARAMETER <_> should be documented' -ForEach $ParamNames {
                 $parameterName = $_
-                $paramHelp = $help.Parameters.Parameter |
+                $paramHelp = $script:help.Parameters.Parameter |
                     Where-Object { $_.Name -eq $parameterName }
-                $paramHelp | Should -Not -BeNullOrEmpty `
-                    -Because "$FunctionName parameter '$_' must have a .PARAMETER entry. Recommendation: Add a .PARAMETER $_ section with description text to the function comment-based help."
+                $paramHelp |
+                    Should -Not -BeNullOrEmpty -Because "$FunctionName parameter '$_' must have a .PARAMETER entry. Recommendation: Add a .PARAMETER $_ section with description text to the function comment-based help."
 
                 # Also verify the description text isn't empty.
                 $paramDesc = if ($paramHelp -and $paramHelp.PSObject.Properties['Description'] -and $paramHelp.Description) {
                     ($paramHelp.Description | ForEach-Object { $_.Text }) -join ''
                 } else { '' }
-                $paramDesc | Should -Not -BeNullOrEmpty `
-                    -Because "$FunctionName .PARAMETER $_ must have description text. Recommendation: Describe the parameter below its .PARAMETER $_ heading."
+                $paramDesc |
+                    Should -Not -BeNullOrEmpty -Because "$FunctionName .PARAMETER $_ must have description text. Recommendation: Describe the parameter below its .PARAMETER $_ heading."
             }
         }
     }

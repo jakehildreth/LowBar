@@ -50,7 +50,6 @@ param(
     [string]$TestsPath
 )
 
-BeforeDiscovery {
     $manifestFile = Get-ChildItem -Path $ModuleRoot -Filter '*.psd1' -File |
         Where-Object { $_.Name -ne 'LowBarConfig.psd1' } |
         Select-Object -First 1
@@ -150,7 +149,6 @@ BeforeDiscovery {
     $script:manifestCases     = @($manifestCases)
     $script:testCoverageCases = @($testCoverageCases)
     $script:moduleName        = $moduleName
-}
 
 Describe 'Module Structure - <moduleName>' -Tag 'Unit', 'Structure' {
     if ($script:fileCases.Count -gt 0) {
@@ -160,8 +158,8 @@ Describe 'Module Structure - <moduleName>' -Tag 'Unit', 'Structure' {
             }
 
             It 'file name should match the function name' {
-                $FunctionNames[0] | Should -Be $ExpectedName `
-                    -Because "the function in '$FileName' must be named '$ExpectedName'. Recommendation: Rename the file to match the function name, or rename the function and update its callers."
+                $FunctionNames[0] |
+                    Should -Be $ExpectedName -Because "the function in '$FileName' must be named '$ExpectedName'. Recommendation: Rename the file to match the function name, or rename the function and update its callers."
             }
         }
     }
@@ -169,8 +167,8 @@ Describe 'Module Structure - <moduleName>' -Tag 'Unit', 'Structure' {
     if ($script:discoveryCases.Count -gt 0) {
         Context 'Manifest coverage - <FunctionName> (discovered in files)' -ForEach $script:discoveryCases {
             It '<FunctionName> should be listed in FunctionsToExport' {
-                $InManifest | Should -BeTrue `
-                    -Because "'$FunctionName' is a public function and must appear in FunctionsToExport. Recommendation: Add '$FunctionName' to FunctionsToExport and ensure the root module exports it."
+                $InManifest |
+                    Should -BeTrue -Because "'$FunctionName' is a public function and must appear in FunctionsToExport. Recommendation: Add '$FunctionName' to FunctionsToExport and ensure the root module exports it."
             }
         }
     }
@@ -178,8 +176,8 @@ Describe 'Module Structure - <moduleName>' -Tag 'Unit', 'Structure' {
     if ($script:manifestCases.Count -gt 0) {
         Context 'Manifest coverage - <FunctionName> (listed in manifest)' -ForEach $script:manifestCases {
             It '<FunctionName> should have a matching public .ps1 file' {
-                $HasFile | Should -BeTrue `
-                    -Because "'$FunctionName' is in FunctionsToExport but no matching .ps1 file was found. Recommendation: Create '$FunctionName.ps1' in a configured public function directory, or remove the stale export."
+                $HasFile |
+                    Should -BeTrue -Because "'$FunctionName' is in FunctionsToExport but no matching .ps1 file was found. Recommendation: Create '$FunctionName.ps1' in a configured public function directory, or remove the stale export."
             }
         }
     }
@@ -187,8 +185,8 @@ Describe 'Module Structure - <moduleName>' -Tag 'Unit', 'Structure' {
     if ($script:testCoverageCases.Count -gt 0) {
         Context 'Test coverage - <FunctionName>' -ForEach $script:testCoverageCases {
             It '<FunctionName> should have a corresponding *.Tests.ps1 file' -Skip:$SkipCheck {
-                $HasTestFile | Should -BeTrue `
-                    -Because "every public function should have a test file. Expected '$FunctionName.Tests.ps1' under '$TestsRoot'. Recommendation: Create a $FunctionName.Tests.ps1 file under the configured tests directory. To opt out: add '$FunctionName' to ExcludeTestCoverageCheck."
+                $HasTestFile |
+                    Should -BeTrue -Because "every public function should have a test file. Expected '$FunctionName.Tests.ps1' under '$TestsRoot'. Recommendation: Create a $FunctionName.Tests.ps1 file under the configured tests directory. To opt out: add '$FunctionName' to ExcludeTestCoverageCheck."
             }
         }
     }

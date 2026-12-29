@@ -20,7 +20,6 @@ param(
     [string]$SettingsPath
 )
 
-BeforeDiscovery {
     if (-not (Get-Module -Name PSScriptAnalyzer -ListAvailable -ErrorAction SilentlyContinue)) {
         Write-Warning 'PSScriptAnalyzer module not found - ScriptAnalyzer tests will be skipped.'
         $script:PSAAvailable = $false
@@ -58,7 +57,6 @@ BeforeDiscovery {
                 }
         } else { @() }
     }
-}
 
 Describe 'PSScriptAnalyzer' -Tag 'Unit', 'ScriptAnalyzer' -ForEach @(@{ SourceScope = 'Module' }) {
     It 'PSScriptAnalyzer module should be available' {

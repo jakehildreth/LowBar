@@ -16,7 +16,6 @@ param(
     [version]$MaximumPowerShellVersion = $null
 )
 
-BeforeDiscovery {
     if ($null -ne $MaximumPowerShellVersion -and $MaximumPowerShellVersion -lt $MinimumPowerShellVersion) {
         throw "MaximumPowerShellVersion '$MaximumPowerShellVersion' cannot be less than MinimumPowerShellVersion '$MinimumPowerShellVersion'."
     }
@@ -37,13 +36,8 @@ BeforeDiscovery {
     } else {
         $null
     }
-}
 
-Describe 'Module Manifest - <ModuleName>' -Tag 'Unit', 'Manifest' -ForEach @(@{ SourcePath = $script:ManifestPath }) {
-    BeforeAll {
-        $ManifestPath = $SourcePath
-        $ModuleName   = [System.IO.Path]::GetFileNameWithoutExtension($ManifestPath)
-    }
+Describe 'Module Manifest - <ModuleName>' -Tag 'Unit', 'Manifest' -ForEach @(@{ ManifestPath = $script:ManifestPath }) {
 
     Context 'Manifest file integrity' {
         It 'manifest file should exist' {
@@ -51,7 +45,7 @@ Describe 'Module Manifest - <ModuleName>' -Tag 'Unit', 'Manifest' -ForEach @(@{ 
         }
 
         It 'Test-ModuleManifest should pass without errors' {
-            { Test-ModuleManifest -Path $ManifestPath -ErrorAction Stop } | Should -Not -Throw -Because 'Recommendation: Correct the manifest fields and file references identified by Test-ModuleManifest.'
+            Should -ActualValue { Test-ModuleManifest -Path $ManifestPath -ErrorAction Stop } -Not -Throw -Because 'Recommendation: Correct the manifest fields and file references identified by Test-ModuleManifest.'
         }
 
         It 'manifest should have a non-empty ModuleVersion' {
@@ -101,11 +95,11 @@ Describe 'Module Manifest - <ModuleName>' -Tag 'Unit', 'Manifest' -ForEach @(@{ 
 
     Context 'Module import' {
         It 'should import without errors' {
-            { Import-Module $ManifestPath -Force -ErrorAction Stop } | Should -Not -Throw -Because 'Recommendation: Fix the import error shown below; check RootModule, required modules, and module initialization code.'
+            Should -ActualValue { Import-Module $ManifestPath -Force -ErrorAction Stop } -Not -Throw -Because 'Recommendation: Fix the import error shown below; check RootModule, required modules, and module initialization code.'
         }
 
         It 'should be loadable a second time without errors (idempotent import)' {
-            { Import-Module $ManifestPath -Force -ErrorAction Stop } | Should -Not -Throw -Because 'Recommendation: Make module initialization safe to repeat and fix the reported import error.'
+            Should -ActualValue { Import-Module $ManifestPath -Force -ErrorAction Stop } -Not -Throw -Because 'Recommendation: Make module initialization safe to repeat and fix the reported import error.'
         }
 
         AfterAll {
