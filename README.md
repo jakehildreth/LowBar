@@ -11,7 +11,7 @@ LowBar declares both module minimums as import-time dependencies in its manifest
 PSScriptAnalyzer 1.25.0 supports PowerShell 5.1 and is the tested baseline.
 Check your chosen Pester version's own PowerShell requirements too.
 
-### Build from source
+### Use from source
 
 LowBar is not yet published to PowerShell Gallery or GitHub Releases. Clone the
 repository and install its dependencies:
@@ -23,20 +23,11 @@ Install-Module Pester -MinimumVersion 5.2.0 -Scope CurrentUser
 Install-Module PSScriptAnalyzer -MinimumVersion 1.25.0 -Scope CurrentUser
 ```
 
-Build the staged module, then copy its complete `LowBar` directory into a
-directory on `$Env:PSModulePath`:
+Import the module directly from the repository root. No build is required:
 
 ```powershell
-$release = & ./Build/New-LowBarRelease.ps1 -OutputPath ./artifacts
-Copy-Item -LiteralPath $release.StagedModulePath -Destination '<module-directory>/LowBar' -Recurse
-Import-Module LowBar
+Import-Module ./LowBar.psd1
 ```
-
-Common current-user module directories are:
-
-- Windows PowerShell 5.1: `$HOME\Documents\WindowsPowerShell\Modules`
-- PowerShell 7 on Windows: `$HOME\Documents\PowerShell\Modules`
-- PowerShell 7 on macOS and Linux: `$HOME/.local/share/powershell/Modules`
 
 ## Quick start
 
