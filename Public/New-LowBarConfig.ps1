@@ -104,8 +104,7 @@ function New-LowBarConfig {
     )
 
     Set-StrictMode -Version Latest
-    $ErrorActionPreference = 'Stop'
-    $null = Resolve-StandardReportFormat -Selection $ReportFormat
+    $null = Resolve-StandardReportFormat -Selection $ReportFormat -ErrorAction Stop
     $reportFormatLiteral = ($ReportFormat | ForEach-Object { "'$_'" }) -join ', '
     $maximumPowerShellVersionLiteral = if ($null -eq $MaximumPowerShellVersion) {
         '$null'

@@ -143,6 +143,7 @@ function Invoke-LowBar {
     Generate a config file with: New-LowBarConfig -ModuleRoot '...'
 #>
 [CmdletBinding()]
+[OutputType([Pester.Run])]
 param(
     [Parameter(Mandatory)]
     [string]$ModuleRoot,
@@ -221,7 +222,6 @@ param(
 )
 
 Set-StrictMode -Version Latest
-$ErrorActionPreference = 'Stop'
 
 . (Join-Path $script:LowBarModuleRoot 'Private/Show-LowBarLogo.ps1')
 $testLibRoot = Join-Path $script:LowBarModuleRoot 'Private/Tests'
@@ -263,7 +263,7 @@ $resolvedConfigPath = if ($ConfigPath -and (Test-Path $ConfigPath)) {
     if (Test-Path $rootConfig) { $rootConfig } else { $null }
 }
 if ($resolvedConfigPath) {
-    $cfg = Import-PowerShellDataFile -Path $resolvedConfigPath
+    $cfg = Import-PowerShellDataFile -Path $resolvedConfigPath -ErrorAction Stop
 }
 
 # Resolve each effective setting: explicit param > config file > built-in default.
@@ -276,16 +276,16 @@ if ($bp.ContainsKey('ReportFormat')) {
 } elseif ($cfg -and $cfg.ContainsKey('ReportFormat')) {
     $selection = $cfg.ReportFormat
 }
-$reportFormats = @(Resolve-StandardReportFormat -Selection $selection)
+$reportFormats = @(Resolve-StandardReportFormat -Selection $selection -ErrorAction Stop)
 
-$moduleFile = Get-ChildItem -LiteralPath $ModuleRoot -Filter '*.psd1' -File |
+$moduleFile = Get-ChildItem -LiteralPath $ModuleRoot -Filter '*.psd1' -File -ErrorAction Stop |
     Where-Object { $_.Name -ne 'LowBarConfig.psd1' } |
     Select-Object -First 1
-$moduleName = if ($moduleFile) { $moduleFile.BaseName } else { (Get-Item -LiteralPath $ModuleRoot).Name }
+$moduleName = if ($moduleFile) { $moduleFile.BaseName } else { (Get-Item -LiteralPath $ModuleRoot -ErrorAction Stop).Name }
 $runTimestamp = (Get-Date).ToUniversalTime().ToString("yyyyMMdd'T'HHmmssfff'Z'", [cultureinfo]::InvariantCulture)
 $OutputPath = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputPath)
 if (-not (Test-Path -LiteralPath $OutputPath)) {
-    $null = New-Item -ItemType Directory -Path $OutputPath -Force
+    $null = New-Item -ItemType Directory -Path $OutputPath -Force -ErrorAction Stop
 }
 if (-not (Test-Path -LiteralPath $OutputPath -PathType Container)) {
     $PSCmdlet.ThrowTerminatingError([System.Management.Automation.ErrorRecord]::new(
@@ -436,13 +436,13 @@ $result = $null
 $runError = $null
 try {
     $containers = @(
-        New-PesterContainer -Path (Join-Path $testLibRoot 'Module.Manifest.Tests.ps1')            -Data $manifestData
-        New-PesterContainer -Path (Join-Path $testLibRoot 'Module.ScriptAnalyzer.Tests.ps1')      -Data $psaData
-        New-PesterContainer -Path (Join-Path $testLibRoot 'Module.CBH.Tests.ps1')                 -Data $cbhData
-        New-PesterContainer -Path (Join-Path $testLibRoot 'Module.Structure.Tests.ps1')           -Data $structureData
-        New-PesterContainer -Path (Join-Path $testLibRoot 'Module.FunctionConventions.Tests.ps1') -Data $conventionsData
-        New-PesterContainer -Path (Join-Path $testLibRoot 'Module.Formatting.Tests.ps1')          -Data $formattingData
-        New-PesterContainer -Path (Join-Path $testLibRoot 'Module.AdvancedFunction.Tests.ps1')    -Data $advancedData
+        New-PesterContainer -Path (Join-Path $testLibRoot 'Module.Manifest.Tests.ps1')            -Data $manifestData -ErrorAction Stop
+        New-PesterContainer -Path (Join-Path $testLibRoot 'Module.ScriptAnalyzer.Tests.ps1')      -Data $psaData -ErrorAction Stop
+        New-PesterContainer -Path (Join-Path $testLibRoot 'Module.CBH.Tests.ps1')                 -Data $cbhData -ErrorAction Stop
+        New-PesterContainer -Path (Join-Path $testLibRoot 'Module.Structure.Tests.ps1')           -Data $structureData -ErrorAction Stop
+        New-PesterContainer -Path (Join-Path $testLibRoot 'Module.FunctionConventions.Tests.ps1') -Data $conventionsData -ErrorAction Stop
+        New-PesterContainer -Path (Join-Path $testLibRoot 'Module.Formatting.Tests.ps1')          -Data $formattingData -ErrorAction Stop
+        New-PesterContainer -Path (Join-Path $testLibRoot 'Module.AdvancedFunction.Tests.ps1')    -Data $advancedData -ErrorAction Stop
     )
 
     # --- Configure and run ---
@@ -460,7 +460,7 @@ try {
     $config.TestResult.Enabled         = $false
     $config.Should.ErrorAction         = 'Continue'
 
-    $result = Invoke-Pester -Configuration $config
+    $result = Invoke-Pester -Configuration $config -ErrorAction Stop
     if ($null -eq $result) {
         $PSCmdlet.ThrowTerminatingError([System.Management.Automation.ErrorRecord]::new(
             [System.InvalidOperationException]::new('Pester returned no result object. Native XML/results unavailable.'),
@@ -482,7 +482,7 @@ $outputErrors = [System.Collections.Generic.List[string]]::new()
 $report = $null
 $projectionError = $null
 try {
-    $report = ConvertTo-StandardReport -Result $result -RunError $runError -ModuleName $moduleName -Timestamp $runTimestamp
+    $report = ConvertTo-StandardReport -Result $result -RunError $runError -ModuleName $moduleName -Timestamp $runTimestamp -ErrorAction Stop
 } catch {
     $projectionError = $_
 }
@@ -502,17 +502,17 @@ foreach ($format in $outputs) {
                 }
                 $xml = $xmlDocument.OuterXml
             }
-            Write-StandardReportFile -Path $path -Content $xml -Encoding ([System.Text.Encoding]::Unicode)
+            Write-StandardReportFile -Path $path -Content $xml -Encoding ([System.Text.Encoding]::Unicode) -ErrorAction Stop
         } else {
             if ($projectionError) { $PSCmdlet.ThrowTerminatingError($projectionError) }
             switch ($format) {
-                'Html' { $content = ConvertTo-StandardHtmlReport -Report $report }
-                'Markdown' { $content = ConvertTo-StandardTextReport -Report $report -Markdown }
-                'Terminal' { Write-Host (ConvertTo-StandardTextReport -Report $report) }
+                'Html' { $content = ConvertTo-StandardHtmlReport -Report $report -ErrorAction Stop }
+                'Markdown' { $content = ConvertTo-StandardTextReport -Report $report -Markdown -ErrorAction Stop }
+                'Terminal' { Write-Information -MessageData (ConvertTo-StandardTextReport -Report $report -ErrorAction Stop) -InformationAction Continue }
             }
-            if ($format -ne 'Terminal') { Write-StandardReportFile -Path $path -Content $content }
+            if ($format -ne 'Terminal') { Write-StandardReportFile -Path $path -Content $content -ErrorAction Stop }
         }
-        if ($format -ne 'Terminal') { Write-Host "$format report: $path" }
+        if ($format -ne 'Terminal') { Write-Information -MessageData "$format report: $path" -InformationAction Continue }
     } catch {
         $message = "$format report '$path': $($_.Exception.Message)"
         $outputErrors.Add($message)

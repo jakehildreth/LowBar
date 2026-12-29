@@ -37,8 +37,8 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $configuration = New-PesterConfiguration
           $configuration.Run.Path = @(
-              'Tests/ModuleInstallation.Tests.ps1'
-              'Tests/Reporting.Tests.ps1'
+              'Tests/New-LowBarConfig.Tests.ps1'
+              'Tests/Invoke-LowBar.Tests.ps1'
               'Tests/ReleaseArtifacts.Tests.ps1'
           )
           $configuration.Run.Exit = $true
@@ -71,8 +71,8 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $configuration = New-PesterConfiguration
           $configuration.Run.Path = @(
-              'Tests/ModuleInstallation.Tests.ps1'
-              'Tests/Reporting.Tests.ps1'
+              'Tests/New-LowBarConfig.Tests.ps1'
+              'Tests/Invoke-LowBar.Tests.ps1'
               'Tests/ReleaseArtifacts.Tests.ps1'
           )
           $configuration.Run.Exit = $true
@@ -105,8 +105,8 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $configuration = New-PesterConfiguration
           $configuration.Run.Path = @(
-              'Tests/ModuleInstallation.Tests.ps1'
-              'Tests/Reporting.Tests.ps1'
+              'Tests/New-LowBarConfig.Tests.ps1'
+              'Tests/Invoke-LowBar.Tests.ps1'
               'Tests/ReleaseArtifacts.Tests.ps1'
           )
           $configuration.Run.Exit = $true
@@ -139,8 +139,8 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $configuration = New-PesterConfiguration
           $configuration.Run.Path = @(
-              'Tests/ModuleInstallation.Tests.ps1'
-              'Tests/Reporting.Tests.ps1'
+              'Tests/New-LowBarConfig.Tests.ps1'
+              'Tests/Invoke-LowBar.Tests.ps1'
               'Tests/ReleaseArtifacts.Tests.ps1'
           )
           $configuration.Run.Exit = $true

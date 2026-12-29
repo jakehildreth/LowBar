@@ -56,7 +56,6 @@ param(
     [string[]]$ExcludePreferenceVarCheck = @()
 )
 
-BeforeDiscovery {
     $preferenceVars = @(
         'ErrorActionPreference', 'VerbosePreference', 'DebugPreference',
         'WarningPreference', 'InformationPreference', 'ConfirmPreference',
@@ -148,18 +147,17 @@ BeforeDiscovery {
     }
 
     $script:functionCases = @($functionCases)
-}
 
 Describe 'Advanced Function Quality - <ModuleName>' -Tag 'Unit', 'AdvancedFunction' {
     Context '<FunctionName> in <FileName>' -ForEach $script:functionCases {
         It 'should prefer $PSCmdlet error methods over Write-Error and throw' -Skip:$SkipErrorHandling {
-            $ErrorHandlingIssues | Should -BeNullOrEmpty `
-                -Because "'$FunctionName' is an advanced function. Found: $($ErrorHandlingIssues -join '; '). Recommendation: Replace Write-Error with `$PSCmdlet.WriteError() and throw with `$PSCmdlet.ThrowTerminatingError(). To opt out: add '$FunctionName' to ExcludeErrorHandlingCheck."
+            $ErrorHandlingIssues |
+                Should -BeNullOrEmpty -Because "'$FunctionName' is an advanced function. Found: $($ErrorHandlingIssues -join '; '). Recommendation: Replace Write-Error with `$PSCmdlet.WriteError() and throw with `$PSCmdlet.ThrowTerminatingError(). To opt out: add '$FunctionName' to ExcludeErrorHandlingCheck."
         }
 
         It 'should not assign to preference variables inside function scope' -Skip:$SkipPrefVarCheck {
-            $PrefVarAssignments | Should -BeNullOrEmpty `
-                -Because "'$FunctionName' modifies global preference variables, which overrides the caller's settings. Found: $($PrefVarAssignments -join '; '). Recommendation: Remove preference-variable assignments and use common parameters or per-command settings such as -ErrorAction instead. To opt out: add '$FunctionName' to ExcludePreferenceVarCheck."
+            $PrefVarAssignments |
+                Should -BeNullOrEmpty -Because "'$FunctionName' modifies global preference variables, which overrides the caller's settings. Found: $($PrefVarAssignments -join '; '). Recommendation: Remove preference-variable assignments and use common parameters or per-command settings such as -ErrorAction instead. To opt out: add '$FunctionName' to ExcludePreferenceVarCheck."
         }
     }
 }

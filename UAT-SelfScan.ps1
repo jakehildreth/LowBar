@@ -14,6 +14,7 @@ Import-Module -Name $release.StagedModulePath -Force
 
 $result = Invoke-LowBar `
     -ModuleRoot $release.StagedModulePath `
+    -TestsPath (Join-Path $PSScriptRoot 'Tests') `
     -ReportFormat Html `
     -Passthru
 
@@ -31,9 +32,9 @@ $recommendations = @(
     $failures | Where-Object { $_.InnerText -match 'Recommendation: ' }
 )
 $available = [bool](Get-Command Invoke-LowBar -ErrorAction SilentlyContinue)
-$pass = $result.FailedCount -gt 0 -and
-    $failures.Count -eq $result.FailedCount -and
-    $recommendations.Count -eq $result.FailedCount -and
+$pass = $result.FailedCount -eq 0 -and
+    $failures.Count -eq 0 -and
+    $recommendations.Count -eq 0 -and
     $available
 $outcome = if ($pass) { 'PASS' } else { 'FAIL' }
 
